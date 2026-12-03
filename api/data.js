@@ -190,6 +190,24 @@ async function redisSet(base, token, cheieIntreaga, valoare) {
   return d.result === 'OK';
 }
 
+/* Ca redisSet, dar când baza de date refuză scrierea, arată MOTIVUL ei (limită de mărime,
+   spațiu plin, limită de comenzi) în loc de un „ok:false\" mut. */
+async function redisSetMotiv(base, token, cheieIntreaga, valoare) {
+  const corp = JSON.stringify(valoare);
+  const r = await fetch(`${base}/set/${encodeURIComponent(cheieIntreaga)}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'text/plain' },
+    body: corp,
+  });
+  let d = {};
+  try { d = await r.json(); } catch (_) {}
+  if (d.result === 'OK') return true;
+  const kb = Math.round((corp ? corp.length : 0) / 1024);
+  const err = new Error('Baza de date a refuzat scrierea (' + kb + ' KB): ' + String(d.error || ('HTTP ' + r.status)).slice(0, 160));
+  err.status = 507;
+  throw err;
+}
+
 /* Comandă Redis în formă generală (SCAN, STRLEN…), pe lângă cele două ajutoare de sus. */
 async function redisCmd(base, token, cmd) {
   const r = await fetch(base, {
@@ -685,7 +703,7 @@ export default async function handler(req, res) {
         }
       }
 
-      const ok = await redisSet(base, token, `firma:${key}`, deScris);
+      const ok = await redisSetMotiv(base, token, `firma:${key}`, deScris);
 
       if (ok) {
         await scrieJurnal(base, token, {
@@ -707,6 +725,6 @@ export default async function handler(req, res) {
 
     return res.status(405).json({ error: 'Metoda nepermisa.' });
   } catch (e) {
-    return res.status(500).json({ error: e.message || 'Eroare necunoscuta.' });
+    return res.status(e.status || 500).json({ error: e.message || 'Eroare necunoscuta.' });
   }
 }
