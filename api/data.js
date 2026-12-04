@@ -402,7 +402,10 @@ function pazaPrezenta(vechi, nou, userId, acum = Date.now()) {
    Verificarea propriu-zisă stă acum în lib/sesiune.js (aceeași în toate rutele), cu tot cu
    „tv": un bilet dat înainte de o schimbare de parolă nu mai trece. */
 async function utilizatorulAdevarat(base, token, auth) {
-  const real = await cineEsteAcum(auth, () => redisGetStrict(base, token, 'firma:users'));
+  /* Fără cititor propriu: lib/sesiune.js ține lista minte 30 de secunde (și o recitește
+     proaspăt înainte să scoată pe cineva afară). Înainte, FIECARE cerere /api/data citea
+     lista din bază — cea mai mare parte din comenzile plătite. */
+  const real = await cineEsteAcum(auth);
   if (!real) return null;
   return { rol: real.rol, nume: String((real.eu ? real.eu.nume : auth.nume) || '') };
 }
