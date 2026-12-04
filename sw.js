@@ -4,7 +4,7 @@
    /api/* : nu se atinge — offline-ul e tratat de aplicație.
    PUSH: afișează notificarea (cu sunet + bulină pe iconiță) și deschide aplicația la tap. */
 const CACHE = 'firma-cache-v297';
-const CORE = ['/', '/index.html', '/logo.png'];
+const CORE = ['/', '/index.html', '/logo.png', '/qrcode-generator.js'];
 
 self.addEventListener('install', (e) => {
   // Copie CURATĂ în cache, nu addAll: dacă hostingul răspunde printr-un redirect,
