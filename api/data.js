@@ -565,15 +565,20 @@ function getPusher() {
 
 /* ===== RADARUL TYCHE (v04.61) =====
    Task-ul de dimineață de pe laptop urcă fișierul „Radar AAAA-LL-ZZ.md":
-     POST /api/data?radar=import   antet X-Radar-Cheie: <RADAR_IMPORT_KEY>   corp { data, text, sursa }
-   Cheia stă DOAR în variabila de mediu RADAR_IMPORT_KEY (Vercel) și în fișierul local de configurare.
-   Fără variabilă → 503 (importul e oprit). Cheie greșită → 401. Ruta doar SCRIE radarul:
+     POST /api/data?radar=import   antet X-Radar-Cheie: <cheia de import>   corp { data, text, sursa }
+   CHEIA: o generează Managerul din pagina 📡 Radar (POST /api/data?radar=cheie, cu biletul lui) și o vede
+   o singură dată. Pe server stă DOAR amprenta ei (sha256) în „cfg:radarImport" — în afara lui „firma:",
+   deci nu se poate citi prin magazinul general. O cheie nouă o anulează pe cea veche. Opțional, merge și
+   variabila de mediu RADAR_IMPORT_KEY (Vercel), dacă e pusă. Nicio cheie → 503; cheie greșită → 401.
+   Ruta de import doar SCRIE radarul:
      firma:olimpRadar-AAAA-LL-ZZ = { data, text, sursa, incarcatLa, caractere, anterior? }
      firma:olimpRadare           = [{ data, titlu, sursa, incarcatLa, caractere }] (cel mai nou primul)
    Cheile încep cu „olimp", deci prin /api/data le citește doar Managerul. Același fișier urcat din nou
    înlocuiește textul zilei, dar versiunea de dinainte rămâne în „anterior" (nimic nu se pierde).
    Stările pe element (nou / de urmărit / ignorat) stau separat, în olimpRadarStari, scrise din pagină. */
 const RADAR_MAX = 100000;
+const RADAR_CFG = 'cfg:radarImport';
+const amprentaRadar = (k) => crypto.createHash('sha256').update(String(k), 'utf8').digest('hex');
 function dataRadarValida(s) {
   if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
   const [a, l, z] = s.split('-').map(Number);
@@ -582,13 +587,17 @@ function dataRadarValida(s) {
 }
 async function importaRadar(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Metoda nepermisa.' });
-  const cheie = process.env.RADAR_IMPORT_KEY || '';
-  if (cheie.length < 32) return res.status(503).json({ error: 'Importul radarului nu e configurat (lipsește RADAR_IMPORT_KEY).' });
-  const primita = req.headers['x-radar-cheie'];
-  if (!egal(typeof primita === 'string' ? primita : '', cheie)) return res.status(401).json({ error: 'Cheie de import greșită.' });
   const base = process.env.KV_REST_API_URL;
   const token = process.env.KV_REST_API_TOKEN;
   if (!base || !token) return res.status(500).json({ error: 'Baza de date nu este configurata.' });
+  const cheieEnv = process.env.RADAR_IMPORT_KEY || '';
+  let cfg = null;
+  try { cfg = await citesteStrict(base, token, RADAR_CFG); } catch (e) { return res.status(500).json({ error: e.message || 'Eroare la citirea cheii.' }); }
+  const amprenta = cfg && typeof cfg.hash === 'string' && cfg.hash.length === 64 ? cfg.hash : '';
+  if (cheieEnv.length < 32 && !amprenta) return res.status(503).json({ error: 'Importul radarului nu e configurat: Managerul generează cheia din pagina Radar.' });
+  const primita = typeof req.headers['x-radar-cheie'] === 'string' ? req.headers['x-radar-cheie'] : '';
+  const potrivire = (primita.length >= 32) && ((cheieEnv.length >= 32 && egal(primita, cheieEnv)) || (amprenta && egal(amprentaRadar(primita), amprenta)));
+  if (!potrivire) return res.status(401).json({ error: 'Cheie de import greșită.' });
 
   const { data, text, sursa } = req.body || {};
   if (!dataRadarValida(data)) return res.status(400).json({ error: 'Data trebuie să fie AAAA-LL-ZZ.' });
@@ -648,6 +657,22 @@ export default async function handler(req, res) {
     if (!eu) return raspunsContSters(res, auth);   // contSters sau biletVechi, după motiv
     const rolReal = eu.rol;
     const eManager = rolReal === 'Manager';
+
+    /* Cheia de import a radarului (v04.61): GET = există / când a fost creată; POST = una nouă
+       (cea veche nu mai merge). Doar Managerul. Cheia se întoarce O SINGURĂ DATĂ; serverul ține amprenta. */
+    if (req.query.radar === 'cheie') {
+      if (!eManager) return res.status(403).json({ error: 'Doar Managerul.', interzis: true });
+      if (req.method === 'GET') {
+        const c = await citesteStrict(base, token, RADAR_CFG);
+        return res.status(200).json({ exista: !!(c && c.hash), creatLa: (c && c.creatLa) || null, creatDe: (c && c.creatDe) || null });
+      }
+      if (req.method !== 'POST') return res.status(405).json({ error: 'Metoda nepermisa.' });
+      const noua = crypto.randomBytes(32).toString('base64url');
+      const la = new Date().toISOString();
+      await redisSetMotiv(base, token, RADAR_CFG, { hash: amprentaRadar(noua), creatLa: la, creatDe: eu.nume || '' });
+      await scrieJurnal(base, token, { la, uid: auth.userId || '', rol: rolReal || '', cheie: 'radarImport (cheie nouă)', n: 1, octeti: 0 });
+      return res.status(200).json({ ok: true, cheie: noua, creatLa: la });
+    }
 
     if (req.method === 'GET') {
       // Jurnalul: cine ce a modificat. Doar Managerul, și niciodată prin „key".

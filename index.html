@@ -12112,6 +12112,38 @@ const radarZiScurta = (d, azi) => {
     const z = new Date(+p[0], +p[1] - 1, +p[2]);
     return ['Du', 'Lu', 'Ma', 'Mi', 'Jo', 'Vi', 'Sâ'][z.getDay()] + ' ' + p[2] + '.' + p[1];
 };
+/* Cheia cu care laptopul urcă radarul. Se vede O SINGURĂ DATĂ, la generare; una nouă o anulează pe cea veche. */
+function RadarCheie() {
+    const [info, setInfo] = useState(null);
+    const [cheie, setCheie] = useState('');
+    const [confirma, setConfirma] = useState(false);
+    const [mesaj, setMesaj] = useState('');
+    useEffect(() => {
+        authFetch('/api/data?radar=cheie').then((r) => r.json().then((d) => { if (!r.ok) throw new Error(d.error || ('server ' + r.status)); setInfo(d); }))
+            .catch((e) => setMesaj('⚠ ' + ((e && e.message) || 'Nu am putut citi starea cheii.')));
+    }, []);
+    const genereaza = async () => {
+        setConfirma(false); setMesaj('Generez…');
+        try {
+            const r = await authFetch('/api/data?radar=cheie', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok || !d.ok || !d.cheie) throw new Error(d.error || ('server ' + r.status));
+            setCheie(d.cheie); setInfo({ exista: true, creatLa: d.creatLa });
+            setMesaj('✅ Cheie nouă. Pune-o acum în configurarea de pe laptop; cea veche nu mai merge.');
+        }
+        catch (e) { setMesaj('⚠ Nu s-a generat: ' + ((e && e.message) || 'eroare')); }
+    };
+    return React.createElement("div", { className: "text-xs px-1 pb-2", style: { color: 'var(--muted1)', lineHeight: 1.55 } },
+        React.createElement("div", { className: "mb-2" }, info == null ? 'Verific…' : info.exista ? ('Laptopul are o cheie activă, creată ' + olimpCand(info.creatLa) + (info.creatDe ? ' de ' + info.creatDe : '') + '. Nu e nevoie să faci nimic.') : 'Nu există încă o cheie: radarul nu se poate urca automat.'),
+        cheie && React.createElement("div", { className: "mb-2" },
+            React.createElement("input", { readOnly: true, value: cheie, onFocus: (e) => e.target.select(), className: "w-full px-2 py-2 rounded-lg mb-1.5", style: { fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 12, background: 'var(--panel2)', border: '1px solid var(--border)', color: 'var(--text)' } }),
+            olimpBtn('📋 Copiază', () => { try { navigator.clipboard.writeText(cheie).then(() => setMesaj('📋 Copiată.')); } catch (_) { } })),
+        !confirma ? olimpBtn(info && info.exista ? '🔑 Generează altă cheie' : '🔑 Generează cheia', () => setConfirma(true))
+            : React.createElement("div", { className: "flex flex-wrap gap-2 items-center" },
+                React.createElement("span", null, info && info.exista ? 'Cheia veche nu va mai merge (laptopul nu mai poate urca până nu primește cheia nouă). Sigur?' : 'Sigur?'),
+                olimpBtn('Da, generează', genereaza, 'prim'), olimpBtn('Renunță', () => setConfirma(false))),
+        mesaj && React.createElement("div", { className: "mt-2", role: 'status' }, mesaj));
+}
 function RadarTab({ currentUser }) {
     const azi = dataLocala(new Date());
     const [lista, setLista] = useState(null);
@@ -12229,7 +12261,8 @@ function RadarTab({ currentUser }) {
                         carduri);
                 }),
                 filtru !== 'toate' && rad.sectiuni.every((sec) => sec.parti.every((p) => p.tip !== 'el' || (filtru === 'urmarit' ? stareDe(p.id) !== 'urmarit' : stareDe(p.id) !== 'nou'))) && React.createElement("div", { className: "text-sm mt-2", style: { color: 'var(--muted2)' } }, filtru === 'urmarit' ? 'Nimic marcat „De urmărit” în ziua asta.' : 'Niciun element nou în ziua asta.'),
-                React.createElement("div", { className: "text-[11px] mt-4 mb-2", style: { color: 'var(--muted2)' } }, (() => { const z = lista.find((x) => x.data === ales); return z ? 'Încărcat ' + olimpCand(z.incarcatLa) + (z.sursa ? ' din „' + z.sursa + '”' : '') : ''; })()))));
+                React.createElement("div", { className: "text-[11px] mt-4 mb-2", style: { color: 'var(--muted2)' } }, (() => { const z = lista.find((x) => x.data === ales); return z ? 'Încărcat ' + olimpCand(z.incarcatLa) + (z.sursa ? ' din „' + z.sursa + '”' : '') : ''; })()))),
+        React.createElement("div", { className: "mt-6" }, React.createElement(OlimpSectiune, { titlu: '🔑 Încărcarea automată (cheia laptopului)', culoare: 'var(--border)' }, React.createElement(RadarCheie, null))));
 }
 function OlimpTab({ setTab, olimpPlan, setOlimpPlan, olimpIntrebari, setOlimpIntrebari, persist, currentUser }) {
     const [fila, setFilaS] = useState(() => { try { return localStorage.getItem('olimpFila') || 'aprobat'; } catch (_) { return 'aprobat'; } });
