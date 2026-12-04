@@ -12112,35 +12112,73 @@ const radarZiScurta = (d, azi) => {
     const z = new Date(+p[0], +p[1] - 1, +p[2]);
     return ['Du', 'Lu', 'Ma', 'Mi', 'Jo', 'Vi', 'Sâ'][z.getDay()] + ' ' + p[2] + '.' + p[1];
 };
-/* Cheia cu care laptopul urcă radarul. Se vede O SINGURĂ DATĂ, la generare; una nouă o anulează pe cea veche. */
+/* Cheia cu care laptopul urcă radarul. Două căi, amândouă doar pentru Manager:
+   1) RECOMANDAT: pe laptop rulezi Incarca-Radar.ps1 -CheieNoua, lipești aici AMPRENTA afișată (sha256, 64 hex)
+      și apeși „Înregistrează amprenta" — cheia propriu-zisă nu trece deloc prin browser.
+   2) „Generează altă cheie": serverul face o cheie și o arată O SINGURĂ DATĂ (trebuie pusă apoi în config).
+   Oricare dintre ele o înlocuiește pe cea înregistrată înainte. Cheia din env RADAR_IMPORT_KEY (dacă e pusă
+   pe Vercel) NU se schimbă de aici și rămâne validă în paralel. */
+const RADAR_AMPRENTA = /^[0-9a-f]{64}$/;
 function RadarCheie() {
     const [info, setInfo] = useState(null);
     const [cheie, setCheie] = useState('');
     const [confirma, setConfirma] = useState(false);
     const [mesaj, setMesaj] = useState('');
+    const [amp, setAmp] = useState('');
+    const [ocupat, setOcupat] = useState(false);
     useEffect(() => {
         authFetch('/api/data?radar=cheie').then((r) => r.json().then((d) => { if (!r.ok) throw new Error(d.error || ('server ' + r.status)); setInfo(d); }))
             .catch((e) => setMesaj('⚠ ' + ((e && e.message) || 'Nu am putut citi starea cheii.')));
     }, []);
+    const trimite = async (corp) => {
+        const r = await authFetch('/api/data?radar=cheie', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corp) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || !d.ok) throw new Error(d.error || ('server ' + r.status));
+        return d;
+    };
     const genereaza = async () => {
-        setConfirma(false); setMesaj('Generez…');
+        setConfirma(false); setMesaj('Generez…'); setOcupat(true);
         try {
-            const r = await authFetch('/api/data?radar=cheie', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-            const d = await r.json().catch(() => ({}));
-            if (!r.ok || !d.ok || !d.cheie) throw new Error(d.error || ('server ' + r.status));
-            setCheie(d.cheie); setInfo({ exista: true, creatLa: d.creatLa });
-            setMesaj('✅ Cheie nouă. Pune-o acum în configurarea de pe laptop; cea veche nu mai merge.');
+            const d = await trimite({});
+            if (!d.cheie) throw new Error('serverul n-a întors cheia');
+            setCheie(d.cheie); setInfo((i) => ({ ...(i || {}), exista: true, creatLa: d.creatLa, creatDe: '' }));
+            setMesaj('✅ Cheie nouă. Pune-o acum în configurarea de pe laptop; cheia înregistrată înainte nu mai merge.');
         }
         catch (e) { setMesaj('⚠ Nu s-a generat: ' + ((e && e.message) || 'eroare')); }
+        setOcupat(false);
     };
+    const ampCurata = amp.trim().toLowerCase();
+    const ampValida = RADAR_AMPRENTA.test(ampCurata);
+    const inregistreaza = async () => {
+        if (!ampValida) { setMesaj('⚠ Amprenta trebuie să aibă exact 64 de caractere 0–9 și a–f (cum o afișează scriptul).'); return; }
+        setMesaj('Înregistrez amprenta…'); setOcupat(true);
+        try {
+            const d = await trimite({ amprenta: ampCurata });
+            setAmp(''); setCheie(''); setInfo((i) => ({ ...(i || {}), exista: true, creatLa: d.creatLa, creatDe: '' }));
+            setMesaj('✅ Amprenta e înregistrată. Laptopul poate urca radarul cu cheia lui; cheia înregistrată înainte nu mai merge.');
+        }
+        catch (e) { setMesaj('⚠ Nu s-a înregistrat: ' + ((e && e.message) || 'eroare')); }
+        setOcupat(false);
+    };
+    const camp = { fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 12, background: 'var(--panel2)', border: '1px solid var(--border)', color: 'var(--text)', minWidth: 0 };
     return React.createElement("div", { className: "text-xs px-1 pb-2", style: { color: 'var(--muted1)', lineHeight: 1.55 } },
-        React.createElement("div", { className: "mb-2" }, info == null ? 'Verific…' : info.exista ? ('Laptopul are o cheie activă, creată ' + olimpCand(info.creatLa) + (info.creatDe ? ' de ' + info.creatDe : '') + '. Nu e nevoie să faci nimic.') : 'Nu există încă o cheie: radarul nu se poate urca automat.'),
+        React.createElement("div", { className: "mb-2" }, info == null ? 'Verific…' : info.exista ? ('Există o cheie înregistrată, din ' + olimpCand(info.creatLa) + (info.creatDe ? ', de ' + info.creatDe : '') + '. Dacă radarul apare zilnic, nu e nevoie să faci nimic.') : 'Nu există încă o cheie înregistrată în aplicație.'),
+        info && info.envActiva && React.createElement("div", { className: "mb-2 rounded-lg px-2.5 py-2", style: { background: 'var(--panel2)', border: '1px solid var(--acc3)', color: 'var(--text)' } },
+            '⚠ Pe Vercel e pusă și cheia RADAR_IMPORT_KEY. Ea rămâne valabilă și după „Înregistrează amprenta” sau „Generează altă cheie”: de aici nu se poate anula. Se schimbă sau se scoate doar din setările Vercel.'),
+        React.createElement("div", { className: "font-semibold mt-1 mb-1", style: { color: 'var(--text)' } }, "Înregistrează amprenta (recomandat)"),
+        React.createElement("div", { className: "mb-1.5" }, "Pe laptop rulezi scriptul Incarca-Radar.ps1 cu -CheieNoua și lipești aici rândul AMPRENTA. Cheia rămâne doar pe laptop."),
+        React.createElement("div", { className: "flex gap-1.5 mb-1" },
+            React.createElement("input", { value: amp, onChange: (e) => setAmp(e.target.value), placeholder: 'amprenta sha256 (64 de caractere)', spellCheck: false, autoComplete: 'off', "aria-label": 'Amprenta sha256',
+                className: "flex-1 px-2 py-2 rounded-lg", style: { ...camp, borderColor: amp && !ampValida ? 'var(--acc4)' : 'var(--border)' } }),
+            olimpBtn('Înregistrează', inregistreaza, 'prim', { disabled: ocupat || !ampValida })),
+        amp && !ampValida && React.createElement("div", { className: "mb-1", style: { color: 'var(--acc4)' } }, 'Amprenta are ' + ampCurata.length + ' caractere' + (/[^0-9a-f]/.test(ampCurata) ? ', unele nu sunt 0–9 / a–f' : '') + '; trebuie exact 64, doar 0–9 și a–f.'),
+        React.createElement("div", { className: "font-semibold mt-3 mb-1", style: { color: 'var(--text)' } }, "Sau: generează cheia aici"),
         cheie && React.createElement("div", { className: "mb-2" },
-            React.createElement("input", { readOnly: true, value: cheie, onFocus: (e) => e.target.select(), className: "w-full px-2 py-2 rounded-lg mb-1.5", style: { fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 12, background: 'var(--panel2)', border: '1px solid var(--border)', color: 'var(--text)' } }),
+            React.createElement("input", { readOnly: true, value: cheie, onFocus: (e) => e.target.select(), className: "w-full px-2 py-2 rounded-lg mb-1.5", style: camp }),
             olimpBtn('📋 Copiază', () => { try { navigator.clipboard.writeText(cheie).then(() => setMesaj('📋 Copiată.')); } catch (_) { } })),
-        !confirma ? olimpBtn(info && info.exista ? '🔑 Generează altă cheie' : '🔑 Generează cheia', () => setConfirma(true))
+        !confirma ? olimpBtn(info && info.exista ? '🔑 Generează altă cheie' : '🔑 Generează cheia', () => setConfirma(true), null, { disabled: ocupat })
             : React.createElement("div", { className: "flex flex-wrap gap-2 items-center" },
-                React.createElement("span", null, info && info.exista ? 'Cheia veche nu va mai merge (laptopul nu mai poate urca până nu primește cheia nouă). Sigur?' : 'Sigur?'),
+                React.createElement("span", null, (info && info.exista ? 'Cheia înregistrată acum nu va mai merge (laptopul nu mai poate urca până nu primește cheia nouă).' : '') + (info && info.envActiva ? ' Cheia din Vercel (RADAR_IMPORT_KEY) rămâne valabilă.' : '') + ' Sigur?'),
                 olimpBtn('Da, generează', genereaza, 'prim'), olimpBtn('Renunță', () => setConfirma(false))),
         mesaj && React.createElement("div", { className: "mt-2", role: 'status' }, mesaj));
 }

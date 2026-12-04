@@ -571,12 +571,19 @@ function getPusher() {
    deci nu se poate citi prin magazinul general. O cheie nouă o anulează pe cea veche. Opțional, merge și
    variabila de mediu RADAR_IMPORT_KEY (Vercel), dacă e pusă. Nicio cheie → 503; cheie greșită → 401.
    Ruta de import doar SCRIE radarul:
-     firma:olimpRadar-AAAA-LL-ZZ = { data, text, sursa, incarcatLa, caractere, anterior? }
+     firma:olimpRadar-AAAA-LL-ZZ = { data, text, sursa, incarcatLa, caractere, anterioare?: [{ text, sursa, incarcatLa, caractere }] }
      firma:olimpRadare           = [{ data, titlu, sursa, incarcatLa, caractere }] (cel mai nou primul)
-   Cheile încep cu „olimp", deci prin /api/data le citește doar Managerul. Același fișier urcat din nou
-   înlocuiește textul zilei, dar versiunea de dinainte rămâne în „anterior" (nimic nu se pierde).
+   Cheile încep cu „olimp", deci prin /api/data le citește doar Managerul.
+   CE SE PĂSTREAZĂ la reîncărcare: dacă textul e identic, nu se scrie nimic („neschimbat"). Dacă diferă,
+   textul nou devine textul zilei, iar textul de dinainte intră primul în „anterioare". Se păstrează
+   ULTIMELE 10 versiuni anterioare ale aceleiași zile; a 11-a (cea mai veche) iese din listă. Excepție:
+   dacă ziua cu tot cu versiuni ar trece de ~900 KB (o scriere în baza de date are limita de 1 MB), se scot
+   cele mai vechi versiuni până încape; cea mai recentă versiune anterioară rămâne întotdeauna.
+   (La un radar obișnuit de 10–15 KB, cele 10 versiuni încap fără probleme.)
    Stările pe element (nou / de urmărit / ignorat) stau separat, în olimpRadarStari, scrise din pagină. */
 const RADAR_MAX = 100000;
+const RADAR_VERSIUNI = 10;           // câte versiuni anterioare ale aceleiași zile se păstrează
+const RADAR_MAX_OCTETI = 900000;     // sub limita de 1 MB pe o scriere în baza de date
 const RADAR_CFG = 'cfg:radarImport';
 const amprentaRadar = (k) => crypto.createHash('sha256').update(String(k), 'utf8').digest('hex');
 function dataRadarValida(s) {
@@ -611,7 +618,15 @@ async function importaRadar(req, res) {
     if (vechi && vechi.text === text) return res.status(200).json({ ok: true, data, neschimbat: true });
     const acum = new Date().toISOString();
     const zi = { data, text, sursa: numeSursa, incarcatLa: acum, caractere: text.length };
-    if (vechi && typeof vechi.text === 'string') zi.anterior = { text: vechi.text, incarcatLa: vechi.incarcatLa || null, caractere: vechi.text.length };
+    /* Versiunile de dinainte: lista „anterioare", cea mai nouă prima, maximum RADAR_VERSIUNI.
+       Se preia și vechiul câmp „anterior" (o singură versiune, din prima variantă a rutei). */
+    if (vechi && typeof vechi.text === 'string') {
+      const deDinainte = Array.isArray(vechi.anterioare) ? vechi.anterioare : (vechi.anterior && typeof vechi.anterior.text === 'string' ? [vechi.anterior] : []);
+      let lista = [{ text: vechi.text, sursa: vechi.sursa || '', incarcatLa: vechi.incarcatLa || null, caractere: vechi.text.length }, ...deDinainte]
+        .filter((v) => v && typeof v.text === 'string').slice(0, RADAR_VERSIUNI);
+      while (lista.length > 1 && Buffer.byteLength(JSON.stringify({ ...zi, anterioare: lista }), 'utf8') > RADAR_MAX_OCTETI) lista = lista.slice(0, -1);
+      zi.anterioare = lista;
+    }
     await redisSetMotiv(base, token, cheieZi, zi);
 
     const titluM = text.replace(/\r/g, '').match(/^#\s+(.+)$/m);
@@ -621,7 +636,7 @@ async function importaRadar(req, res) {
       .sort((a, b) => String(b.data).localeCompare(String(a.data)));
     await redisSetMotiv(base, token, 'firma:olimpRadare', next);
     await scrieJurnal(base, token, { la: acum, uid: 'radar-import', rol: 'import', cheie: 'olimpRadar-' + data, n: 1, octeti: JSON.stringify(zi).length });
-    return res.status(200).json({ ok: true, data, inlocuit: !!vechi, total: next.length });
+    return res.status(200).json({ ok: true, data, inlocuit: !!vechi, versiuniAnterioare: (zi.anterioare || []).length, total: next.length });
   } catch (e) {
     return res.status(e.status || 500).json({ error: e.message || 'Eroare necunoscuta.' });
   }
@@ -664,7 +679,8 @@ export default async function handler(req, res) {
       if (!eManager) return res.status(403).json({ error: 'Doar Managerul.', interzis: true });
       if (req.method === 'GET') {
         const c = await citesteStrict(base, token, RADAR_CFG);
-        return res.status(200).json({ exista: !!(c && c.hash), creatLa: (c && c.creatLa) || null, creatDe: (c && c.creatDe) || null });
+        // envActiva: doar dacă RADAR_IMPORT_KEY e pusă pe Vercel (valoarea nu se trimite niciodată).
+        return res.status(200).json({ exista: !!(c && c.hash), creatLa: (c && c.creatLa) || null, creatDe: (c && c.creatDe) || null, envActiva: (process.env.RADAR_IMPORT_KEY || '').length >= 32 });
       }
       if (req.method !== 'POST') return res.status(405).json({ error: 'Metoda nepermisa.' });
       /* Varianta fără ca cheia să treacă prin browser: laptopul o generează singur și trimite doar
