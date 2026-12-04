@@ -667,11 +667,15 @@ export default async function handler(req, res) {
         return res.status(200).json({ exista: !!(c && c.hash), creatLa: (c && c.creatLa) || null, creatDe: (c && c.creatDe) || null });
       }
       if (req.method !== 'POST') return res.status(405).json({ error: 'Metoda nepermisa.' });
-      const noua = crypto.randomBytes(32).toString('base64url');
+      /* Varianta fără ca cheia să treacă prin browser: laptopul o generează singur și trimite doar
+         amprenta ei ({ amprenta: <sha256 hex> }); altfel serverul generează una și o arată o dată. */
+      const amp = req.body && typeof req.body.amprenta === 'string' ? req.body.amprenta.trim().toLowerCase() : '';
+      if (amp && !/^[0-9a-f]{64}$/.test(amp)) return res.status(400).json({ error: 'Amprenta trebuie să fie sha256 (64 de caractere hex).' });
+      const noua = amp ? '' : crypto.randomBytes(32).toString('base64url');
       const la = new Date().toISOString();
-      await redisSetMotiv(base, token, RADAR_CFG, { hash: amprentaRadar(noua), creatLa: la, creatDe: eu.nume || '' });
+      await redisSetMotiv(base, token, RADAR_CFG, { hash: amp || amprentaRadar(noua), creatLa: la, creatDe: eu.nume || '' });
       await scrieJurnal(base, token, { la, uid: auth.userId || '', rol: rolReal || '', cheie: 'radarImport (cheie nouă)', n: 1, octeti: 0 });
-      return res.status(200).json({ ok: true, cheie: noua, creatLa: la });
+      return res.status(200).json(amp ? { ok: true, creatLa: la } : { ok: true, cheie: noua, creatLa: la });
     }
 
     if (req.method === 'GET') {
