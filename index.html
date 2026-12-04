@@ -3200,7 +3200,7 @@ const ROLES = [
     { id: 'Electrician', icon: '👷' },
 ];
 const PERIOADA_TEST = false;
-const APP_VERSION = 'v04.60-consum-baza';
+const APP_VERSION = 'v04.61-carte-vizita';
 const OFFER_STATUSES = ['Ciornă', 'Trimisă', 'Acceptată', 'Respinsă'];
 const EVIDENTA_DE_LA = '2026-07';
 const INVOICE_STATUSES = ['De încasat', 'Încasată parțial', 'Încasată', 'Restantă'];
@@ -32609,6 +32609,147 @@ function FereastraQrSantier({ santier, company, onInchide }) {
                 React.createElement("button", { onClick: () => tipar('mic'), "data-act": "qr-tipar-mic", className: "btnPrim" }, "🖨 Etichetă 60×40"),
                 React.createElement("button", { onClick: () => tipar('a6'), "data-act": "qr-tipar-a6", className: "btnSec" }, "🖨 Foaie A6"))));
 }
+/* ═══ 📇 CARTE DE VIZITĂ DIGITALĂ (doar Manager) ════════════════════════════════════════
+   Sebastian arată QR-ul de pe telefon, clientul îl scanează și îi deschide cartea de vizită.
+   Adresa cărții stă într-un singur loc (CARTE_VIZITA_URL). Codul QR se face AICI, în pagină,
+   cu copia locală /qrcode-generator.js (fără servicii externe), pe un canvas — același canvas
+   dă și PNG-ul de descărcat. */
+const CARTE_VIZITA_URL = 'https://smart-electroconect-card.vercel.app';
+let __qrLocalPromis = null;
+function incarcaQrLocal() {
+    if (typeof window.qrcode === 'function')
+        return Promise.resolve(window.qrcode);
+    if (__qrLocalPromis)
+        return __qrLocalPromis;
+    __qrLocalPromis = new Promise((rez, rej) => {
+        const s = document.createElement('script');
+        s.src = '/qrcode-generator.js';
+        s.async = true;
+        s.onload = () => typeof window.qrcode === 'function' ? rez(window.qrcode) : rej(new Error('Generatorul QR nu s-a încărcat.'));
+        s.onerror = () => { __qrLocalPromis = null; rej(new Error('Nu am putut încărca generatorul de coduri QR.')); };
+        document.head.appendChild(s);
+    });
+    return __qrLocalPromis;
+}
+/* Desenează codul pe canvas: module negre pe alb, cu marginea liniștită de 4 module (cerută de
+   standard, altfel unele telefoane nu-l citesc). Mărimea modulului e număr întreg de pixeli. */
+function deseneazaQr(qrFn, canvas, text, pxModul) {
+    const qr = qrFn(0, 'M');
+    qr.addData(text, 'Byte');
+    qr.make();
+    const n = qr.getModuleCount();
+    const margine = 4;
+    const latura = (n + 2 * margine) * pxModul;
+    canvas.width = latura;
+    canvas.height = latura;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, latura, latura);
+    ctx.fillStyle = '#000000';
+    for (let r = 0; r < n; r++)
+        for (let c = 0; c < n; c++)
+            if (qr.isDark(r, c))
+                ctx.fillRect((c + margine) * pxModul, (r + margine) * pxModul, pxModul, pxModul);
+    return n;
+}
+function CarteVizitaTab() {
+    const url = CARTE_VIZITA_URL;
+    const ref = useRef(null);
+    const [eroare, setEroare] = useState('');
+    const [gata, setGata] = useState(false);
+    const [stare, setStare] = useState('');
+    useEffect(() => {
+        let viu = true;
+        incarcaQrLocal().then((qrFn) => {
+            if (!viu || !ref.current)
+                return;
+            deseneazaQr(qrFn, ref.current, url, 12);
+            setGata(true);
+        }).catch((e) => { if (viu)
+            setEroare((e && e.message) || 'Eroare la codul QR.'); });
+        return () => { viu = false; };
+    }, [url]);
+    const copiaza = async () => {
+        let ok = false;
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                await navigator.clipboard.writeText(url);
+                ok = true;
+            }
+        }
+        catch (_) { }
+        if (!ok) {
+            try {
+                const t = document.createElement('textarea');
+                t.value = url;
+                t.setAttribute('readonly', '');
+                t.style.position = 'fixed';
+                t.style.opacity = '0';
+                document.body.appendChild(t);
+                t.select();
+                ok = document.execCommand('copy');
+                document.body.removeChild(t);
+            }
+            catch (_) { }
+        }
+        setStare(ok ? '✅ Link copiat. Lipește-l unde vrei.' : '⚠ Nu am putut copia — ține apăsat pe link și copiază-l.');
+        return ok;
+    };
+    const trimite = async () => {
+        if (navigator.share) {
+            try {
+                await navigator.share({ title: 'SMART ELECTROCONECT', url });
+                setStare('');
+                return;
+            }
+            catch (e) {
+                if (e && e.name === 'AbortError')
+                    return;
+            }
+        }
+        await copiaza();
+    };
+    const descarca = () => {
+        const c = ref.current;
+        if (!c || !gata)
+            return;
+        try {
+            c.toBlob((b) => {
+                if (!b) {
+                    setStare('⚠ Nu am putut face poza codului.');
+                    return;
+                }
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(b);
+                a.download = 'carte-vizita-smart-electroconect-qr.png';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+                setStare('✅ Codul QR a fost salvat ca poză (PNG).');
+            }, 'image/png');
+        }
+        catch (e) {
+            tacut('carte-vizita-png', e);
+            setStare('⚠ Nu am putut salva poza.');
+        }
+    };
+    return React.createElement("div", { "data-carte-vizita": "1", style: { maxWidth: 460, margin: '0 auto' } },
+        React.createElement("h2", { className: "titluPagina text-lg mb-1", style: { color: 'var(--text)' } }, "📇 Carte de vizită"),
+        React.createElement("div", { className: "text-xs mb-3", style: { color: 'var(--muted)' } }, "Arată codul clientului: îl scanează cu camera telefonului și îi deschide cartea de vizită. Sau trimite-i linkul."),
+        React.createElement("div", { className: "rounded-xl p-3", style: { background: 'var(--panel)', border: '1px solid var(--border)' } },
+            React.createElement("div", { style: { background: '#ffffff', borderRadius: 12, padding: 6, display: 'flex', alignItems: 'center', justifyContent: 'center' } },
+                React.createElement("canvas", { ref, "data-cod-qr-carte": url, role: 'img', "aria-label": 'Cod QR către ' + url, style: { width: '100%', maxWidth: 360, height: 'auto', aspectRatio: '1 / 1', imageRendering: 'pixelated', display: 'block' } })),
+            eroare && React.createElement("div", { className: "text-xs mt-2", style: { color: 'var(--acc4)' } }, '⚠ ' + eroare),
+            React.createElement("a", { href: url, target: '_blank', rel: 'noopener noreferrer', "data-carte-link": url, className: "block text-center text-sm font-semibold mt-3", style: { color: 'var(--acc1)', wordBreak: 'break-all', textDecoration: 'none' } }, url.replace(/^https?:\/\//, '')),
+            React.createElement("div", { className: "grid grid-cols-2 gap-2 mt-3" },
+                React.createElement("button", { onClick: trimite, "data-act": "carte-trimite", className: "btnPrim", style: { minHeight: 44 } }, "📤 Trimite"),
+                React.createElement("button", { onClick: copiaza, "data-act": "carte-copiaza", className: "btnSec", style: { minHeight: 44 } }, "📋 Copiază link"),
+                React.createElement("button", { onClick: descarca, disabled: !gata, "data-act": "carte-descarca", className: "btnSec", style: { minHeight: 44 } }, "⬇ Descarcă QR"),
+                React.createElement("a", { href: url, target: '_blank', rel: 'noopener noreferrer', "data-act": "carte-deschide", className: "btnSec", style: { minHeight: 44, textDecoration: 'none' } }, "👁 Deschide cartea")),
+            stare && React.createElement("div", { "data-carte-stare": "1", className: "text-xs mt-2", style: { color: stare.startsWith('✅') ? 'var(--acc2)' : 'var(--acc4)' } }, stare)),
+        React.createElement("div", { className: "text-[11px] mt-2 px-1", style: { color: 'var(--muted2)' } }, "„Trimite” deschide pe telefon lista cu WhatsApp, e-mail etc.; pe calculator copiază linkul."));
+}
 /* ═══ v04.10 · 🔗 PAGINA PENTRU CLIENT (partea Managerului, pe șantier) ═══════════════
    Linkul îl face serverul (api/client.js), semnat — aici doar îl arătăm, îl copiem și îl
    trimitem. „Link nou" crește versiunea de pe șantier: linkurile vechi nu mai deschid nimic. */
@@ -35798,6 +35939,7 @@ function App() {
         ...(eManagerMeniu ? [{ id: 'instiintari', label: '🔔 Înștiințări', grup: '', sin: 'anunturi alerte notificari' }] : []),
         ...(eManagerMeniu ? [{ id: 'consilier', label: '🧭 Consilier', grup: '', sin: 'sfaturi analiza recomandari' }] : []),
         ...(eManagerMeniu ? [{ id: 'olimp', label: '⚡ Olimp', grup: '', sin: 'zei agenti ai aprobari plan rapoarte zilnice argus harta' }] : []),
+        ...(eManagerMeniu ? [{ id: 'cartevizita', label: '📇 Carte de vizită', grup: '', sin: 'carte vizita qr cod link trimite client card contact' }] : []),
     ];
     const RANDURI_MENIU = GRUPE_MENIU.flatMap(([, , etichetaGrup, , doarMgr, copii]) => (doarMgr && !eManagerMeniu) ? [] :
         copii.filter(([, , numaiMgr]) => vedeRandMeniu(numaiMgr))
@@ -35925,6 +36067,7 @@ function App() {
                         effectiveUser.rol === 'Manager' && React.createElement(NavItem, { id: "instiintari", label: "\uD83D\uDD14 \u00CEn\u0219tiin\u021B\u0103ri" }),
                         effectiveUser.rol === 'Manager' && React.createElement(NavItem, { id: "consilier", label: "\uD83E\uDDED Consilier" }),
                         effectiveUser.rol === 'Manager' && React.createElement(NavItem, { id: "olimp", label: React.createElement("span", { className: "flex items-center justify-between w-full gap-2" }, React.createElement("span", null, "⚡ Olimp"), olimpDeDecis > 0 && React.createElement("span", { title: "De decis + întrebări de răspuns", style: { minWidth: 20, textAlign: 'center', fontSize: 11, fontWeight: 700, padding: '1px 6px', borderRadius: 10, color: '#fff', background: 'var(--acc4)' } }, olimpDeDecis)) }),
+                        effectiveUser.rol === 'Manager' && React.createElement(NavItem, { id: "cartevizita", label: "📇 Carte de vizită" }),
                         React.createElement("div", { style: { height: 1, background: 'var(--border)', margin: '8px 4px 4px' } }),
                         GRUPE_MENIU.map(([cheie, icon, eticheta, taburi, doarManager, copii]) => {
                             if (doarManager && !eManagerMeniu)
@@ -36086,6 +36229,7 @@ function App() {
                             tab === 'santiere' && React.createElement(SantiereTab, { offers: offers, invoices: invoices, stockMoves: stockMoves, inapoiGlobal: mergiInapoi, inainteGlobal: mergiInainte, inapoiLaListaSantiere: pozitie > 0 && !!istoric[pozitie - 1] && istoric[pozitie - 1].tab === 'santiere' && !istoric[pozitie - 1].sant, potInapoiGlobal: potInapoiOriunde, potInainteGlobal: potInainteOriunde, onOrigine: (o) => { setDashCmd({ pagina: o && o.pagina != null ? o.pagina : null, cheie: Date.now() + Math.random() }); sarPeste.current = true; setTab(o && o.tab !== undefined ? o.tab : null); }, santiere: santiere, setSantiere: setSantiere, rapoarte: rapoarte, setRapoarte: setRapoarte, getRapoarte: iaRapoarte, etape: etape, setEtape: setEtape, persist: persist, company: company, materials: materials, devize: devize, setDevize: setDevize, sculeSantier: sculeSantier, setSculeSantier: setSculeSantier, cereriSantier: cereriSantier, setCereriSantier: setCereriSantier, miscariSantier: miscariSantier, setMiscariSantier: setMiscariSantier, problemeSantier: problemeSantier, setProblemeSantier: setProblemeSantier, restanteSantier: restanteSantier, setRestanteSantier: setRestanteSantier, planseSantier: planseSantier, setPlanseSantier: setPlanseSantier, mediaSantier: mediaSantier, setMediaSantier: setMediaSantier, structuraSantier: structuraSantier, setStructuraSantier: setStructuraSantier, pozitiiSantier: pozitiiSantier, setPozitiiSantier: setPozitiiSantier, materialeListaSantier: materialeListaSantier, setMaterialeListaSantier: setMaterialeListaSantier, proceseVerbale: proceseVerbale, setProceseVerbale: setProceseVerbale, checklistSantier: checklistSantier, setChecklistSantier: setChecklistSantier, checklistConfirmari: checklistConfirmari, setChecklistConfirmari: setChecklistConfirmari, checklistSablon: checklistSablon, setChecklistSablon: setChecklistSablon, clients: clients, concedii: concedii, cereriAlocare: cereriAlocare, setCereriAlocare: setCereriAlocare, onExportToDeviz: exportConsumToDeviz, onExportMaterialeFolosite: exportMaterialeFolositeToDeviz, onCerereMaterial: proceseazaCerereMaterial, currentUser: effectiveUser, pendingSiteNav: pendingSiteNav, setPendingSiteNav: setPendingSiteNav, onSiteView: setSiteSectiune, onNav: setNavSantier, onIesire: iesiInMeniu, setTab: setTab }),
                             tab === 'instiintari' && effectiveUser.rol === 'Manager' && React.createElement(InstiintariTab, { rapoarte: rapoarte, cereriSantier: cereriSantier, problemeSantier: problemeSantier, restanteSantier: restanteSantier, sculeSantier: sculeSantier, santiere: santiere, goToSectiune: (id, view, raportId) => { setPendingSiteNav({ santierId: id, siteView: view, ...(raportId ? { deschideRaportId: raportId } : {}) }); setTab('santiere'); } }),
                             tab === 'brontes' && React.createElement(BrontesTab, { currentUser: currentUser, persist: persist }),
+                            tab === 'cartevizita' && effectiveUser.rol === 'Manager' && React.createElement(CarteVizitaTab, null),
                             tab === 'olimp' && effectiveUser.rol === 'Manager' && React.createElement(OlimpTab, { setTab: setTab, olimpPlan: olimpPlan, setOlimpPlan: setOlimpPlan, olimpIntrebari: olimpIntrebari, setOlimpIntrebari: setOlimpIntrebari, persist: persist, currentUser: currentUser }),
                             tab === 'consilier' && effectiveUser.rol === 'Manager' && React.createElement(ConsilierTab, { company: company, santiere: santiere, rapoarte: rapoarte, devize: devize, invoices: invoices, offers: offers, materials: materials, achizitii: achizitii, concedii: concedii, pozitiiSantier: pozitiiSantier, materialeListaSantier: materialeListaSantier, setTab: setTab }),
                             tab === 'fisaom' && effectiveUser.rol === 'Manager' && React.createElement(FisaOmTab, { allUsers: totiOamenii, rapoarte: rapoarte, santiere: santiere, concedii: concedii, cereriSantier: cereriSantier, restanteSantier: restanteSantier, company: company, currentUser: effectiveUser, pontajCorectii: pontajCorectii, salarii: salarii, setSalarii: setSalarii, persist: persist,
