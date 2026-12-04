@@ -2743,6 +2743,7 @@ const lantSalvari = {};
    pornește altă salvare). Nu PIERDEM nimic: salvarea în plus nu mai pleacă imediat la
    server, ci intră în coada de reîncercare (ca la lipsă de net) — rămâne pe telefon și
    pleacă la următoarea trecere a cozii (o dată la 15 secunde), ultima valoare câștigă.
+   O listă GOALĂ nu trece pe aici: merge pe drumul normal, cu paza anti-golire.
    În consolă scrie „[anti-buclă]", o dată pe minut pentru fiecare cheie. */
 const LIMITA_SALVARI_PE_MINUT = 30;
 const ritmSalvari = {};
@@ -2750,7 +2751,8 @@ const anuntatBucla = {};
 function saveKey(key, value) {
     const acum = Date.now();
     const urme = (ritmSalvari[key] || []).filter((t) => acum - t < 60000);
-    if (urme.length >= LIMITA_SALVARI_PE_MINUT && !CONT_STERS && !BILET_VECHI) {
+    const listaGoala = Array.isArray(value) && value.length === 0;
+    if (urme.length >= LIMITA_SALVARI_PE_MINUT && !listaGoala && !CONT_STERS && !BILET_VECHI) {
         ritmSalvari[key] = urme;
         if (!anuntatBucla[key] || acum - anuntatBucla[key] > 60000) {
             anuntatBucla[key] = acum;
@@ -3010,23 +3012,52 @@ async function syncQueue() {
     /* doar coada contului logat; ce e al altcuiva așteaptă să intre stăpânul */
     const uid = idUtilizatorCurent();
     const alMeu = (x, item) => x.key === item.key && eAlCoadeiMele(x, uid);
+    /* Scot din coadă DOAR dacă acolo e încă exact valoarea trimisă. Dacă între timp a venit
+       o salvare nouă pentru aceeași cheie (de ex. din paza anti-buclă), ea rămâne la coadă și
+       pleacă la trecerea următoare — înainte se pierdea. */
+    const scoateDacaNeschimbat = (item) => {
+        const q = getPending();
+        const it = q.find((x) => alMeu(x, item));
+        if (!it)
+            return false;
+        if (it.value !== item.value && JSON.stringify(it.value) !== JSON.stringify(item.value))
+            return false;
+        setPending(q.filter((x) => x !== it));
+        return true;
+    };
     if (!getPendingMele().length)
         return;
     syncingQueue = true;
     try {
-        for (const item of getPendingMele().slice()) {
+        for (const item0 of getPendingMele().slice()) {
             if (BILET_VECHI || CONT_STERS)
                 break; /* am ieșit din cont la jumătate: restul rămâne la coadă */
+            /* La rând cu salvările directe ale aceleiași chei (lantSalvari): cât trimit eu din
+               coadă, nicio altă salvare a cheii nu pleacă și nu atinge coada; după mine, ele. */
+            let elibereaza;
+            const inainte = lantSalvari[item0.key] || Promise.resolve();
+            lantSalvari[item0.key] = new Promise((r) => { elibereaza = r; });
+            await inainte;
+            try {
+            /* recitit DUPĂ așteptare: între timp poate fi altă valoare, sau deja trimisă */
+            const item = getPending().find((x) => alMeu(x, item0));
+            if (!item)
+                continue;
             let toPost = item.value;
+            let serverCitit = false;
             try {
                 const r = await authFetch(`/api/data?key=${encodeURIComponent(item.key)}`);
                 const d = await r.json();
+                serverCitit = r.ok;
                 toPost = mergeById(d.value, item.value, item.key);
             }
             catch { }
             /* citirea tocmai a aflat că biletul e vechi (ieșire din cont) → nu mai trimit fără bilet */
             if (BILET_VECHI || CONT_STERS)
                 break;
+            /* paza anti-golire, ca la salvarea directă: o listă goală nu pleacă fără să fi citit serverul */
+            if (Array.isArray(toPost) && toPost.length === 0 && !serverCitit)
+                continue;
             /* DE CE SCRIU AICI MOTIVUL, ȘI NU DOAR „a eșuat":
                Un coleg (Alex) a rămas cu bannerul roșu „unele date nu pot fi trimise" care nu
                pleca nici după ce ieșea din aplicație — fiindcă lucrul netrimis stă în memoria
@@ -3074,12 +3105,12 @@ async function syncQueue() {
             }
             catch { }
             if (rr.status === 403 && dd && dd.interzis) {
-                setPending(getPending().filter((x) => !alMeu(x, item)));
+                scoateDacaNeschimbat(item);
                 continue;
             }
             /* ștergere masivă oprită de server: scoasă din coadă (nu se repară din reîncercări) */
             if (rr.status === 409 && dd && dd.stergereMasiva) {
-                setPending(getPending().filter((x) => !alMeu(x, item)));
+                scoateDacaNeschimbat(item);
                 anuntaStergereMasiva(item.key, dd.error);
                 continue;
             }
@@ -3102,8 +3133,13 @@ async function syncQueue() {
                 }
                 continue;
             }
-            cacheSet(item.key, toPost);
-            setPending(getPending().filter((x) => !alMeu(x, item)));
+            /* cache-ul primește valoarea trimisă DOAR dacă nu a venit între timp una mai nouă */
+            if (scoateDacaNeschimbat(item))
+                cacheSet(item.key, toPost);
+            }
+            finally {
+                elibereaza();
+            }
         }
     }
     finally {
