@@ -563,6 +563,61 @@ function getPusher() {
   return pusher;
 }
 
+/* ===== RADARUL TYCHE (v04.61) =====
+   Task-ul de dimineață de pe laptop urcă fișierul „Radar AAAA-LL-ZZ.md":
+     POST /api/data?radar=import   antet X-Radar-Cheie: <RADAR_IMPORT_KEY>   corp { data, text, sursa }
+   Cheia stă DOAR în variabila de mediu RADAR_IMPORT_KEY (Vercel) și în fișierul local de configurare.
+   Fără variabilă → 503 (importul e oprit). Cheie greșită → 401. Ruta doar SCRIE radarul:
+     firma:olimpRadar-AAAA-LL-ZZ = { data, text, sursa, incarcatLa, caractere, anterior? }
+     firma:olimpRadare           = [{ data, titlu, sursa, incarcatLa, caractere }] (cel mai nou primul)
+   Cheile încep cu „olimp", deci prin /api/data le citește doar Managerul. Același fișier urcat din nou
+   înlocuiește textul zilei, dar versiunea de dinainte rămâne în „anterior" (nimic nu se pierde).
+   Stările pe element (nou / de urmărit / ignorat) stau separat, în olimpRadarStari, scrise din pagină. */
+const RADAR_MAX = 100000;
+function dataRadarValida(s) {
+  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const [a, l, z] = s.split('-').map(Number);
+  const d = new Date(Date.UTC(a, l - 1, z));
+  return d.getUTCFullYear() === a && d.getUTCMonth() === l - 1 && d.getUTCDate() === z && a >= 2026 && a <= 2100;
+}
+async function importaRadar(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Metoda nepermisa.' });
+  const cheie = process.env.RADAR_IMPORT_KEY || '';
+  if (cheie.length < 32) return res.status(503).json({ error: 'Importul radarului nu e configurat (lipsește RADAR_IMPORT_KEY).' });
+  const primita = req.headers['x-radar-cheie'];
+  if (!egal(typeof primita === 'string' ? primita : '', cheie)) return res.status(401).json({ error: 'Cheie de import greșită.' });
+  const base = process.env.KV_REST_API_URL;
+  const token = process.env.KV_REST_API_TOKEN;
+  if (!base || !token) return res.status(500).json({ error: 'Baza de date nu este configurata.' });
+
+  const { data, text, sursa } = req.body || {};
+  if (!dataRadarValida(data)) return res.status(400).json({ error: 'Data trebuie să fie AAAA-LL-ZZ.' });
+  if (typeof text !== 'string' || text.trim().length < 50) return res.status(400).json({ error: 'Textul radarului lipsește sau e prea scurt.' });
+  if (text.length > RADAR_MAX) return res.status(413).json({ error: 'Radarul are ' + text.length + ' caractere; maximum ' + RADAR_MAX + '.' });
+  const numeSursa = String(sursa || '').replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 120);
+
+  try {
+    const cheieZi = `firma:olimpRadar-${data}`;
+    const vechi = await citesteStrict(base, token, cheieZi);
+    if (vechi && vechi.text === text) return res.status(200).json({ ok: true, data, neschimbat: true });
+    const acum = new Date().toISOString();
+    const zi = { data, text, sursa: numeSursa, incarcatLa: acum, caractere: text.length };
+    if (vechi && typeof vechi.text === 'string') zi.anterior = { text: vechi.text, incarcatLa: vechi.incarcatLa || null, caractere: vechi.text.length };
+    await redisSetMotiv(base, token, cheieZi, zi);
+
+    const titluM = text.replace(/\r/g, '').match(/^#\s+(.+)$/m);
+    const rand = { data, titlu: (titluM ? titluM[1].trim() : 'Radar ' + data).slice(0, 200), sursa: numeSursa, incarcatLa: acum, caractere: text.length };
+    const lista = await citesteStrict(base, token, 'firma:olimpRadare');
+    const next = [...(Array.isArray(lista) ? lista : []).filter((x) => x && x.data !== data), rand]
+      .sort((a, b) => String(b.data).localeCompare(String(a.data)));
+    await redisSetMotiv(base, token, 'firma:olimpRadare', next);
+    await scrieJurnal(base, token, { la: acum, uid: 'radar-import', rol: 'import', cheie: 'olimpRadar-' + data, n: 1, octeti: JSON.stringify(zi).length });
+    return res.status(200).json({ ok: true, data, inlocuit: !!vechi, total: next.length });
+  } catch (e) {
+    return res.status(e.status || 500).json({ error: e.message || 'Eroare necunoscuta.' });
+  }
+}
+
 export default async function handler(req, res) {
   // Cu APP_ORIGIN setat pe Vercel (ex: https://smart-electroconect.vercel.app), doar site-ul
   // tău poate chema API-ul din browser. Fără el, rămâne „*" (ca înainte) — nu strică nimic,
@@ -573,6 +628,9 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (lipsaSecret(res)) return;
+
+  // Radarul zilnic al lui Tyche: vine de pe laptop cu cheia de import, nu cu bilet de sesiune.
+  if (req.query && req.query.radar === 'import') return importaRadar(req, res);
 
   const auth = authenticate(req);
   if (!auth) return res.status(401).json({ error: 'Sesiune invalida sau expirata - te rog reloghează-te.' });
