@@ -3,7 +3,7 @@
    Restul (React, Tailwind, XLSX, logo etc.): cache întâi, actualizează în fundal.
    /api/* : nu se atinge — offline-ul e tratat de aplicație.
    PUSH: afișează notificarea (cu sunet + bulină pe iconiță) și deschide aplicația la tap. */
-const CACHE = 'firma-cache-v297';
+const CACHE = 'firma-cache-v298';
 const CORE = ['/', '/index.html', '/logo.png', '/qrcode-generator.js'];
 
 self.addEventListener('install', (e) => {
@@ -42,6 +42,9 @@ self.addEventListener('fetch', (e) => {
   let url;
   try { url = new URL(req.url); } catch (_) { return; }
   if (url.pathname.startsWith('/api/')) return; // API-ul merge direct la rețea; offline îl tratează aplicația
+  // Cărțile de vizită publice (v04.62): mereu de la server — o carte oprită de Manager nu are voie
+  // să mai apară dintr-o copie salvată pe telefon.
+  if (url.pathname.startsWith('/carte/') || url.pathname.startsWith('/carte-res/')) return;
   // Verificarea de versiune cere fișierul cu alt „?v=<timp>" de fiecare dată. Îl lăsăm să
   // meargă direct la rețea, FĂRĂ să-l salvăm: altfel se strângeau sute de copii de ~1,3 MB
   // sub chei mereu noi, până umpleau memoria telefonului și mureau datele offline.

@@ -7,10 +7,18 @@
 // in header-ul Authorization: Bearer <token>.
 //
 // Actiuni: login, list, register (Manager), delete (Manager), update (Manager),
-// changePassword (doar propriul cont)
+// changePassword (doar propriul cont), carte (cartea de vizită proprie; Managerul — a oricui),
+// carteActivez (omul își pornește / oprește cartea), carteSet / carteLinkNou (Manager) — vezi lib/carte.js
 
 import crypto from 'crypto';
 import { lipsaSecret, utilizatorulAdevarat, raspunsContSters, egal } from '../lib/sesiune.js';
+import { CHEIE_CARTI, LIMITE, curata, slugNou, telefonNormalizat, emailValid, dinHash, eVizibila } from '../lib/carte.js';
+
+/* Ce se trimite aplicației despre o carte (fără câmpurile interne). */
+function carteRaspuns(c) {
+  if (!c) return null;
+  return { slug: c.slug, activ: c.activ === true, opritDeManager: !!c.opritDeManager, vizibila: eVizibila(c), functie: c.functie || '', telefon: c.telefon || '', email: c.email || '', modificat: c.modificat || '' };
+}
 
 /* Pauza dinaintea verificarii parolei (frana pe nume). Stă într-un obiect ca testele s-o
    poata inlocui si masura; in productie e un simplu setTimeout. */
@@ -226,7 +234,71 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true, token: signToken({ userId: user.id, rol: user.rol, tv: tvNou }) });
     }
 
+    /* ===== CARTEA DE VIZITĂ (v04.62) — vezi lib/carte.js =====
+       Cartea e un beneficiu OPȚIONAL al omului (Sebastian, 05.12.2026): o activează și o oprește
+       el, din „Cartea mea". Managerul o poate doar opri (ex. la plecare) și edita datele.
+       „carte": omul își vede cartea LUI; Managerul o poate vedea pe a oricui (Fișa omului,
+       „🧪 Vezi ca"). Doar citire. */
+    if (action === 'carte') {
+      const tinta = String(body.userId || auth.userId);
+      if (tinta !== String(auth.userId) && rolReal !== 'Manager') return res.status(403).json({ error: 'Poți vedea doar cartea ta.' });
+      const users = await getUsers();
+      const om = users.find((u) => String(u.id) === tinta);
+      if (!om) return res.status(404).json({ error: 'Utilizator negăsit.' });
+      const carte = dinHash([tinta, await cmd('HGET', CHEIE_CARTI, tinta)])[tinta] || null;
+      return res.status(200).json({ ok: true, carte: carteRaspuns(carte), nume: om.nume || '', telefonFisa: om.telefon || '' });
+    }
+
+    /* „carteActivez": DOAR omul își pornește / oprește cartea — nici Managerul din „🧪 Vezi ca"
+       nu dă acordul în locul lui. Prima activare face și linkul (nume + cod aleator). */
+    if (action === 'carteActivez') {
+      const tinta = String(auth.userId);
+      if (body.userId && String(body.userId) !== tinta) return res.status(403).json({ error: 'Doar omul își poate activa cartea.' });
+      const users = await getUsers();
+      const om = users.find((u) => String(u.id) === tinta);
+      if (!om) return res.status(404).json({ error: 'Utilizator negăsit.' });
+      const vechi = dinHash([tinta, await cmd('HGET', CHEIE_CARTI, tinta)])[tinta] || null;
+      const vrea = body.activ === true;
+      if (vrea && vechi && vechi.opritDeManager) return res.status(403).json({ error: 'Cartea e oprită de Manager. Vorbește cu el.' });
+      const acum = new Date().toISOString();
+      const carte = vechi ? { ...vechi } : { slug: slugNou(om.nume), activ: false, opritDeManager: false, functie: '', telefon: '', email: '', creat: acum };
+      carte.activ = vrea;
+      carte.modificat = acum;
+      carte.modificatDe = tinta;
+      await cmd('HSET', CHEIE_CARTI, tinta, JSON.stringify(carte));
+      return res.status(200).json({ ok: true, carte: carteRaspuns(carte), nume: om.nume || '', telefonFisa: om.telefon || '' });
+    }
+
     if (rolReal !== 'Manager') return res.status(403).json({ error: 'Doar Managerul poate face asta.' });
+
+    /* Managerul poate opri cartea (ex. la plecarea din firmă) și scrie funcția, telefonul și
+       e-mailul de pe ea. NU o pornește în locul omului. „carteLinkNou" schimbă codul, iar
+       linkul vechi (și QR-ul tipărit cu el) arată de atunci pagina neutră. */
+    if (action === 'carteSet' || action === 'carteLinkNou') {
+      const tinta = String(body.userId || '');
+      const users = await getUsers();
+      const om = users.find((u) => String(u.id) === tinta);
+      if (!tinta || !om) return res.status(404).json({ error: 'Utilizator negăsit.' });
+      const vechi = dinHash([tinta, await cmd('HGET', CHEIE_CARTI, tinta)])[tinta] || null;
+      const acum = new Date().toISOString();
+      let carte = vechi ? { ...vechi } : { slug: slugNou(om.nume), activ: false, opritDeManager: false, functie: '', telefon: '', email: '', creat: acum };
+      if (action === 'carteLinkNou') {
+        if (!vechi) return res.status(400).json({ error: 'Cartea nu are încă link.' });
+        carte.slug = slugNou(om.nume);
+      } else {
+        const functie = curata(body.functie, LIMITE.functie);
+        const telefon = curata(body.telefon, LIMITE.telefon);
+        const email = curata(body.email, LIMITE.email);
+        if (telefon && !telefonNormalizat(telefon)) return res.status(400).json({ error: 'Telefonul de pe carte nu e un număr valid (ex. 0740 123 456).' });
+        if (email && !emailValid(email)) return res.status(400).json({ error: 'E-mailul de pe carte nu e valid.' });
+        /* telefonul de pe carte: cel scris aici, altfel cel din fișă (Sebastian, 05.12.2026: fără bifă) */
+        carte = { ...carte, opritDeManager: body.opritDeManager === true, functie, telefon, email };
+      }
+      carte.modificat = acum;
+      carte.modificatDe = String(auth.userId);
+      await cmd('HSET', CHEIE_CARTI, tinta, JSON.stringify(carte));
+      return res.status(200).json({ ok: true, carte: carteRaspuns(carte), nume: om.nume || '', telefonFisa: om.telefon || '' });
+    }
 
     if (action === 'register') {
       const nume = String(body.nume || '').trim();

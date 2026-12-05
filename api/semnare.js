@@ -20,6 +20,7 @@
 import crypto from 'crypto';
 import Pusher from 'pusher';
 import portalClient, { preaDes } from '../lib/client.js';
+import paginaCarte from '../lib/carte.js';
 import { put as blobPut, get as blobGet } from '@vercel/blob';
 import { buffer as streamToBuffer } from 'node:stream/consumers';
 import { lipsaSecret, utilizatorulAdevarat, raspunsContSters, egal, ID_CEAS_MEMENTO, SCOP_BILET_INTERN } from '../lib/sesiune.js';
@@ -681,6 +682,9 @@ export default async function handler(req, res) {
      /api, iar a 13-a (api/client.js) oprea toate publicările. Codul ei stă în lib/client.js;
      /api/client e trimis aici de vercel.json, cu ?portal=1. */
   if (req.query && req.query.portal) return portalClient(req, res);
+  /* Cărțile de vizită ale angajaților (v04.62): /carte/<slug> vine aici prin vercel.json, cu
+     ?carte=<slug>. Pagină publică, fără cont — codul stă în lib/carte.js. */
+  if (req.query && req.query.carte !== undefined) return paginaCarte(req, res);
   res.setHeader('Access-Control-Allow-Origin', process.env.APP_ORIGIN || '*');
   res.setHeader('Vary', 'Origin');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
