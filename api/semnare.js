@@ -114,24 +114,29 @@ function pagina({ titlu, corp, gdpr }) {
 <title>${esc(titlu)}</title>
 <style>
   *{box-sizing:border-box}
-  body{margin:0;background:#EEF2F7;color:#16202B;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-size:16px;line-height:1.55}
+  /* stilul Lux (v04.65): alb, navy #0B2545, cupru #B87333 / #A0612A, tentă caldă #FAF5EF, titluri Georgia */
+  body{margin:0;background:#F7F3EE;color:#1C2633;font-family:Calibri,Carlito,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-size:16px;line-height:1.55}
+  .marca{text-align:center;padding:10px 0 14px}
+  .marca img{height:58px;width:auto}
+  .marca:after{content:"";display:block;width:44px;height:1px;background:#B87333;margin:10px auto 0}
   .wrap{max-width:640px;margin:0 auto;padding:16px}
-  .card{background:#fff;border:1px solid #DCE3EE;border-radius:14px;padding:18px;margin-bottom:14px}
-  h1{font-size:20px;margin:0 0 4px}
-  .mic{font-size:14px;color:#5F6E80}
+  .card{background:#fff;border:1px solid #E4E8ED;border-radius:12px;padding:18px;margin-bottom:14px}
+  h1{font-family:Georgia,'Times New Roman',serif;font-weight:700;color:#0B2545;font-size:21px;margin:0 0 4px}
+  .mic{font-size:14px;color:#6E7886}
   table{border-collapse:collapse;width:100%;font-size:14px;margin-top:8px}
-  th{background:#F1F5FA;border:1px solid #DCE3EE;padding:8px;text-align:left;font-weight:700}
-  td{border:1px solid #E6ECF4;padding:8px}
-  .eticheta{font-size:13px;font-weight:700;color:#123049;text-transform:uppercase;letter-spacing:.03em;margin:18px 0 4px}
-  canvas{width:100%;height:170px;background:#fff;border:2px dashed #B9C6D6;border-radius:12px;touch-action:none;display:block}
-  .salut{margin-top:14px;padding:13px 15px;border-radius:12px;background:#EEF5FF;border:1px solid #CFE0F5;
-         font-size:15px;line-height:1.6;color:#1B2A3A}
-  .incheiere{text-align:center;padding:18px 12px 28px;font-size:14px;line-height:1.7;color:#3F5164}
-  .incheiere .respect{color:#7C8B9C}
-  input,textarea{width:100%;padding:13px;font-size:16px;border:1px solid #DCE3EE;border-radius:10px;background:#F7FAFD;color:#16202B;font-family:inherit}
+  th{background:#FAF5EF;border:1px solid #EADFD2;padding:8px;text-align:left;font-weight:700;color:#0B2545}
+  td{border:1px solid #E4E8ED;padding:8px}
+  .eticheta{font-size:13px;font-weight:700;color:#A0612A;text-transform:uppercase;letter-spacing:.06em;margin:18px 0 4px}
+  canvas{width:100%;height:170px;background:#fff;border:2px dashed #D9BFA3;border-radius:12px;touch-action:none;display:block}
+  .salut{margin-top:14px;padding:13px 15px;border-radius:12px;background:#FAF5EF;border:1px solid #EADFD2;border-left:3px solid #B87333;
+         font-size:15px;line-height:1.6;color:#1C2633}
+  .incheiere{text-align:center;padding:18px 12px 28px;font-size:14px;line-height:1.7;color:#3A4655}
+  .incheiere b{font-family:Georgia,'Times New Roman',serif;color:#0B2545}
+  .incheiere .respect{color:#6E7886}
+  input,textarea{width:100%;padding:13px;font-size:16px;border:1px solid #E4E8ED;border-radius:10px;background:#FFFDFB;color:#1C2633;font-family:inherit}
   textarea{resize:vertical;line-height:1.5;margin-bottom:14px}
   button{font-size:17px;font-weight:700;padding:15px 18px;border:0;border-radius:12px;width:100%;cursor:pointer}
-  .primar{background:#35986A;color:#fff}
+  .primar{background:#0B2545;color:#fff;box-shadow:inset 0 -2px 0 #B87333}
   /* „Șterge semnătura" era un butonaș gri, cât o notă de subsol — omul semna strâmb și
      nu-l găsea. Acum e buton întreg, cât degetul, cu chenar și scris citeț. */
   .sters{background:#fff;color:#B03030;font-size:17px;font-weight:700;padding:15px;width:100%;
@@ -139,21 +144,21 @@ function pagina({ titlu, corp, gdpr }) {
   .sters:active{background:#FBEFEF}
   /* Butonul de tipărire de pe documentul deja semnat: același format mare, dar
      nu roșu — roșul e rezervat pentru „șterge". */
-  .tipar{background:#fff;color:#20507A;font-size:17px;font-weight:700;padding:15px;width:100%;
-         margin-top:14px;border:2px solid #BBD1E4;border-radius:12px}
-  .tipar:active{background:#EEF4FA}
+  .tipar{background:#fff;color:#0B2545;font-size:17px;font-weight:700;padding:15px;width:100%;
+         margin-top:14px;border:2px solid #D9BFA3;border-radius:12px}
+  .tipar:active{background:#FAF5EF}
   @media print{ .tipar{display:none} }
   .avertisment{background:#FFF6E3;border:1px solid #E8D9A8;color:#6B5410;border-radius:10px;padding:12px;font-size:14px}
   .bun{background:#EFF9F2;border:1px solid #BFE0C9;color:#1D5B31;border-radius:10px;padding:14px}
   .rau{background:#FDF0F0;border:1px solid #F0C4C4;color:#8B1E1E;border-radius:10px;padding:14px}
-  .gdpr{font-size:12px;line-height:1.5;color:#5F6E80;padding:12px 6px 24px}
-  .doc h2{font-size:15px;margin:16px 0 6px;color:#123049}
+  .gdpr{font-size:12px;line-height:1.5;color:#6E7886;padding:12px 6px 24px}
+  .doc h2{font-family:Georgia,'Times New Roman',serif;font-size:16px;margin:16px 0 6px;color:#0B2545}
   .doc p{margin:0 0 8px;font-size:15px;text-align:justify}
   .camp{background:#FFF1B8;border-radius:4px;padding:0 4px;font-weight:700}
   .bifa{display:flex;gap:10px;align-items:flex-start;font-size:15px;margin:12px 0}
   .bifa input{width:22px;height:22px;flex:none;margin-top:2px}
   @media print{ .gdpr,.sters,.primar,canvas{display:none} }
-</style></head><body><div class="wrap">${corp}${informareGdpr(gdpr)}</div></body></html>`;
+</style></head><body><div class="wrap"><div class="marca"><img src="/logo-doc-lux.png" alt="SMART ELECTROCONECT"></div>${corp}${informareGdpr(gdpr)}</div></body></html>`;
 }
 
 /* ===================== OFERTA ACCEPTATĂ ONLINE (v04.38) =====================
