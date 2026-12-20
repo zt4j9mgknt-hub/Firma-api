@@ -3,8 +3,8 @@
    Restul (React, Tailwind, XLSX, logo etc.): cache întâi, actualizează în fundal.
    /api/* : nu se atinge — offline-ul e tratat de aplicație.
    PUSH: afișează notificarea (cu sunet + bulină pe iconiță) și deschide aplicația la tap. */
-const CACHE = 'firma-cache-v301';
-const CORE = ['/', '/index.html', '/logo.png', '/qrcode-generator.js'];
+const CACHE = 'firma-cache-v302';
+const CORE = ['/', '/index.html', '/logo.png', '/logo-zi.png', '/logo-compact.png', '/logo-compact-zi.png', '/icon-192.png', '/badge.png', '/qrcode-generator.js'];
 
 self.addEventListener('install', (e) => {
   // Copie CURATĂ în cache, nu addAll: dacă hostingul răspunde printr-un redirect,
@@ -141,8 +141,8 @@ self.addEventListener('push', (e) => {
   const idConcediu = extra.tip === 'concediu' && extra.id ? String(extra.id) : null;
   const options = {
     body: data.body || '',
-    icon: '/logo.png',
-    badge: '/logo.png',
+    icon: '/icon-192.png',
+    badge: '/badge.png',
     data: { url: data.url || '/', tip: extra.tip || null, id: extra.id || null },
     tag: data.tag || undefined,
     renotify: !!data.tag,
