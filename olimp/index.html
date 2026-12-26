@@ -18,7 +18,7 @@
 <style>
 /* Olimp v3 (18.11.2026): centru de comandă. Zeus e nucleul, ceilalți agenți sunt noduri pe un inel de date.
    Fundal navy cu grilă fină și particule; carduri de sticlă; accent cyan #02A3E4 (brandul).
-   HTML + SVG + CSS (+ un canvas mic pentru particule). Fără biblioteci. Datele: /olimp/stari.json, neschimbat.
+   HTML + SVG + CSS (+ un canvas mic pentru particule). Fără biblioteci. Datele: /api/olimp (stările, live) + /olimp/stari.json (coada, citită o dată).
    prefers-reduced-motion: fără animații (particulele rămân fixe, impulsurile nu circulă). */
 @property --sc{syntax:'<color>';inherits:true;initial-value:#5b6b85}
 :root{
@@ -590,13 +590,21 @@ addEventListener("keydown",e=>{if(e.key==="Escape"){inchide();selectat=null;fisa
 function totul(){sertar();actualizeaza();if(selectat)fisa();}
 construieste();totul();setInterval(totul,60000);
 
-/* date live: stările zeilor din /olimp/stari.json (le scrie Zeus), reîmprospătate la 20 de secunde */
-(function(){const live=$("#live");
-  async function ia(){try{const r=await fetch("/olimp/stari.json?t="+Date.now(),{cache:"no-store"});if(!r.ok)throw 0;const d=await r.json();
-    stare=d.zei||{};coada=(d.coada||[]).map(q=>!zeu(q.zeu)&&PRELUAT[q.zeu]?{...q,zeu:PRELUAT[q.zeu],fost:q.zeu}:q).sort((a,b)=>String(b.creat).localeCompare(String(a.creat)));
-    live.classList.add("on");live.querySelector("span").textContent="live";totul();}
-  catch(e){live.classList.remove("on");live.querySelector("span").textContent="fără conexiune";}}
-  ia();setInterval(ia,20000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)ia()});
+/* date live (04.12.2026): stările zeilor vin din /api/olimp (Redis, le scrie stare.ps1 fără commit și fără deploy).
+   /olimp/stari.json se citește o singură dată: coada lui Zeus și ultima stare de dinainte de mutare.
+   Pentru fiecare zeu câștigă starea cea mai nouă (după „actualizat”). Reîmprospătare la 30 s, doar cu pagina vizibilă. */
+(function(){const live=$("#live");let baza=null,api={},ultima=0;
+  const nou=(a,b)=>!a?b:!b?a:(String(b.actualizat||"")>String(a.actualizat||"")?b:a);
+  function aplica(){const z={...((baza&&baza.zei)||{})};for(const k in api)z[k]=nou(z[k],api[k]);stare=z;
+    coada=((baza&&baza.coada)||[]).map(q=>!zeu(q.zeu)&&PRELUAT[q.zeu]?{...q,zeu:PRELUAT[q.zeu],fost:q.zeu}:q).sort((a,b)=>String(b.creat).localeCompare(String(a.creat)));totul();}
+  async function ia(){ultima=Date.now();
+    if(!baza){try{const r=await fetch("/olimp/stari.json?t="+Date.now(),{cache:"no-store"});if(r.ok)baza=await r.json();}catch(e){}}
+    try{const r=await fetch("/api/olimp",{cache:"no-store"});if(!r.ok)throw 0;const d=await r.json();api=(d&&d.zei)||{};
+      live.classList.add("on");live.querySelector("span").textContent="live";}
+    catch(e){live.classList.remove("on");live.querySelector("span").textContent="fără conexiune";}
+    aplica();}
+  ia();setInterval(()=>{if(!document.hidden)ia()},30000);
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now()-ultima>5000)ia()});
 })();
 </script>
 </body>
