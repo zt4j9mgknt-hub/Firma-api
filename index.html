@@ -2106,6 +2106,72 @@ function seCereRaport(s, azi, rapoarte) {
     }
     return true;
 }
+/* 🎉 FELICITĂRI (v04.67): merg în fiecare an. Înainte erau scrise cu anul 2026 în ele, așa că pe 01.01.2027 nu a mai apărut nimic. */
+function pasteOrtodox(an) {
+    const d = (19 * (an % 19) + 15) % 30;
+    const e = (2 * (an % 4) + 4 * (an % 7) - d + 34) % 7;
+    const z = new Date(an, Math.floor((d + e + 114) / 31) - 1, ((d + e + 114) % 31) + 1);
+    z.setDate(z.getDate() + 13);   // din calendarul iulian în cel obișnuit
+    return dataLocala(z);
+}
+function mesajSarbatoareZi(iso) {
+    const zi = String(iso || '').slice(5);
+    if (zi === '01-01')
+        return '🎉 La mulți ani cu ocazia Anului Nou! Din partea Smart Electroconect, vă dorim un an plin de realizări!';
+    if (zi === '12-25')
+        return '🎄 Crăciun fericit! Din partea Smart Electroconect, vă dorim sărbători pline de liniște și bucurie!';
+    if (iso && iso === pasteOrtodox(Number(String(iso).slice(0, 4))))
+        return '🐣 Hristos a Înviat! Paște fericit, din partea Smart Electroconect!';
+    return undefined;
+}
+/* 📅 DE CÂND SE LUCREAZĂ (v04.67). Data pusă la șantier („Raport zilnic cerut începând de") oprea doar
+   cererile de raport; cardul „Lucrezi la…" arăta șantierul imediat. Implicitul „de mâine" de la înființare
+   NU ascunde șantierul (poate fi o urgență de azi) — contează doar o dată aleasă mai încolo. */
+function santierNeinceput(s, zi) {
+    if (!s || !s.raportDeLa || !(zi < s.raportDeLa))
+        return false;
+    if (s.dataCreare) {
+        const d = new Date(String(s.dataCreare).slice(0, 10) + 'T00:00:00');
+        d.setDate(d.getDate() + 1);
+        if (s.raportDeLa <= dataLocala(d))
+            return false;
+    }
+    return true;
+}
+const eSarbatoareLegala = (zi) => (SARBATORI_LEGALE[String(zi || '').slice(0, 4)] || []).includes(zi);
+/* Omul are ceva planificat mai încolo, nimic azi și n-a lucrat în ultimele zile → prima zi planificată. */
+function planInceputOm(planificareSantier, rapoarte, u, zi) {
+    if (!u)
+        return null;
+    const cheie = numeCheieCO(u.nume);
+    const ale = (planificareSantier || []).filter((p) => p && p.data && numeCheieCO(p.angajatNume) === cheie);
+    if (ale.some((p) => p.data === zi))
+        return null;
+    const urm = ale.filter((p) => p.data > zi).sort((a, b) => (a.data < b.data ? -1 : 1))[0];
+    if (!urm)
+        return null;
+    const d = new Date(zi + 'T00:00:00');
+    const libera = d.getDay() === 0 || d.getDay() === 6 || eSarbatoareLegala(zi);
+    d.setDate(d.getDate() - 4);
+    const deLa = dataLocala(d);
+    if (!libera && (ale.some((p) => p.data >= deLa && p.data < zi)
+        || (rapoarte || []).some((r) => r && r.data >= deLa && r.data <= zi && (r.persoane || []).some((p) => p && numeCheieCO(p.nume) === cheie))))
+        return null;
+    return { data: urm.data, santierId: urm.santierId };
+}
+/* Când începe omul lucrul, dacă în ziua dată nu are niciun șantier pornit: { data, nume } sau null. */
+function inceputLucruOm(santiere, planificareSantier, rapoarte, u, zi) {
+    if (!u)
+        return null;
+    const ale = (santiere || []).filter((s) => s && s.status === 'Activ' && lucreazaInEchipa(s.echipa, u.id));
+    const plan = planInceputOm(planificareSantier, rapoarte, u, zi);
+    if (plan)
+        return { data: plan.data, nume: ((santiere || []).find((s) => s.id === plan.santierId) || {}).nume || '' };
+    if (!ale.length || ale.some((s) => !santierNeinceput(s, zi)))
+        return null;
+    const prim = ale.slice().sort((a, b) => (a.raportDeLa < b.raportDeLa ? -1 : 1))[0];
+    return { data: prim.raportDeLa, nume: ale.filter((s) => s.raportDeLa === prim.raportDeLa).map((s) => s.nume).join(', ') };
+}
 const STOPWORDS_QA = new Set(['si', 'sa', 'la', 'de', 'pe', 'un', 'o', 'in', 'cu', 'ce', 'sau', 'este', 'sunt', 'are', 'am', 'ai', 'nu', 'da', 'se', 'ca', 'al', 'ale', 'a', 'pt', 'pentru', 'din', 'pana', 'pot', 'poate', 'cum', 'care', 'pai', 'mai', 'ma', 'mi', 'te', 'ti', 'ne', 'va', 'lor', 'lui', 'ei', 'el', 'ea', 'asta', 'asa', 'fi', 'fie', 'daca', 'dar', 'ar', 'trebuie', 'face', 'facem', 'fac']);
 function normalizaQA(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim(); }
 function tokeniQA(s) { return normalizaQA(s).split(' ').filter((w) => w.length >= 3 && !STOPWORDS_QA.has(w)); }
@@ -3200,7 +3266,7 @@ const ROLES = [
     { id: 'Electrician', icon: '👷' },
 ];
 const PERIOADA_TEST = false;
-const APP_VERSION = 'v04.63-cartea-mea-de-vizita';
+const APP_VERSION = 'v04.67-inceput-lucru';
 const OFFER_STATUSES = ['Ciornă', 'Trimisă', 'Acceptată', 'Respinsă'];
 const EVIDENTA_DE_LA = '2026-07';
 const INVOICE_STATUSES = ['De încasat', 'Încasată parțial', 'Încasată', 'Restantă'];
@@ -14175,7 +14241,7 @@ function SantiereTab({ onOrigine, inapoiLaListaSantiere, proceseVerbale, setProc
                         setViewHistory([]);
                         setViewForward([]);
                     }
-                }, style: { background: 'var(--panel)', border: '1px solid var(--border)', opacity: areAcces ? 1 : 0.5 } }, React.createElement("div", { className: "min-w-0" }, React.createElement("div", { className: "text-sm", style: { color: 'var(--text)' } }, !areAcces && '🔒 ', s.nume, " ", React.createElement("span", { className: 'pastila ml-2 ' + (s.status === 'Activ' ? 'ok' : s.status === 'Pauză' ? 'asteapta' : 'info'), style: {} }, s.status), (() => {
+                }, style: { background: 'var(--panel)', border: '1px solid var(--border)', opacity: areAcces ? 1 : 0.5 } }, React.createElement("div", { className: "min-w-0" }, React.createElement("div", { className: "text-sm", style: { color: 'var(--text)' } }, !areAcces && '🔒 ', s.nume, " ", React.createElement("span", { className: 'pastila ml-2 ' + (s.status === 'Activ' ? (santierNeinceput(s, dataLocala(new Date())) ? 'info' : 'ok') : s.status === 'Pauză' ? 'asteapta' : 'info'), style: {} }, s.status === 'Activ' && santierNeinceput(s, dataLocala(new Date())) ? 'Începe pe ' + fmtData(s.raportDeLa) : s.status), (() => {
                 /* GARANȚIA, chiar pe rând. Când te sună clientul, vezi din listă dacă mai
                    e în garanție — fără să intri nicăieri și fără să numeri luni pe degete. */
                 const g = stareGarantie(s, dataLocala(new Date()));
@@ -21115,14 +21181,9 @@ function Dashboard({ company, devize, offers, invoices, santiere, materials, cer
     useEffect(() => {
         listaUtilizatori().then((data) => setColegiUsers(data.users || [])).catch(() => { });
     }, []);
-    const ZILE_FELICITARE = {
-        '2026-01-01': '🎉 La mulți ani cu ocazia Anului Nou! Din partea Smart Electroconect, vă dorim un an plin de realizări!',
-        '2026-04-12': '🐣 Hristos a Înviat! Paște fericit, din partea Smart Electroconect!',
-        '2026-12-25': '🎄 Crăciun fericit! Din partea Smart Electroconect, vă dorim sărbători pline de liniște și bucurie!',
-    };
     const aziDate = new Date();
     const aziISO = dataLocala(aziDate);
-    const mesajSarbatoare = ZILE_FELICITARE[aziISO];
+    const mesajSarbatoare = mesajSarbatoareZi(aziISO);
     const sarbatoriiZi = colegiUsers.filter((u) => {
         const n = nasterePeDinCnp(u.cnp);
         return n && n.zi === aziDate.getDate() && n.luna === aziDate.getMonth() + 1;
@@ -21931,6 +21992,8 @@ function Dashboard({ company, devize, offers, invoices, santiere, materials, cer
                 React.createElement("span", { className: "text-[10px]", style: { color: totalDeFacut > 0 ? 'var(--acc4)' : 'var(--muted2)' } }, totalDeFacut > 0 ? 'apasă să vezi lista' : 'deschide Activitatea mea')))));
 }
 const NOUTATI_TOATE = [
+    { id: 'v0467-inceput-lucru-v1', aud: 'toti', data: '01.01.2027', titlu: '📅 v04.67: vezi din ce zi începe lucrul',
+        text: 'Dacă la un șantier e pusă o dată de început, până atunci vezi „Începi lucrul pe…”, nu „Lucrezi la…”. În sărbătorile legale scrie că e zi liberă.\n\nFelicitările de Anul Nou, Paște și Crăciun apar acum în fiecare an.' },
     { id: 'v0418-deviz-sectiuni-v1', aud: 'manager', data: '05.10.2026', titlu: '🧾 v04.18: devize și oferte pe Materiale + Manoperă, ca în șablonul tău',
         text: 'Devizele și ofertele se scriu acum pe două rubrici, 🧱 Materiale (cu subgrupe: tuburi, doze, cabluri, curenți slabi) și 🔧 Manoperă, iar PDF-ul și Excel-ul ies exact după șabloanele tale Excel — rândurile vechi se împart singure, iar unul pus greșit îl muți cu butonul ⇄.' },
     { id: 'v0413-manusi-masini-v1', aud: 'toti', data: '03.10.2026', titlu: '🧤 v04.13: mod mănuși și stoc pe mașini',
@@ -22335,16 +22398,18 @@ function notaPrezentaZi(prezenta, nume, zi) {
 }
 /* Unde se cere azi omul: întâi planificarea (Calendar echipă), apoi șantierele active unde i se
    cere raport. Aceeași regulă la „📋 Raport" și la „📍 Am ajuns". */
-function santiereDeAziPentru(santiere, planificareSantier, u, azi) {
+function santiereDeAziPentru(santiere, planificareSantier, u, azi, rapoarte) {
     if (!u)
         return [];
-    const candidati = (santiere || []).filter((s) => s.status === 'Activ' && iSeCereRaport(s.echipa, u.id, azi));
+    const candidati = (santiere || []).filter((s) => s.status === 'Activ' && iSeCereRaport(s.echipa, u.id, azi) && !santierNeinceput(s, azi));
     const cheieEu = numeCheieCO(u.nume);
     const planificatAzi = (planificareSantier || [])
         .filter((p) => p.data === azi && numeCheieCO(p.angajatNume) === cheieEu)
         .map((p) => candidati.find((s) => s.id === p.santierId))
         .filter(Boolean);
-    return planificatAzi.length ? [...new Set(planificatAzi)] : candidati;
+    if (planificatAzi.length)
+        return [...new Set(planificatAzi)];
+    return planInceputOm(planificareSantier, rapoarte, u, azi) ? [] : candidati;
 }
 const STARI_PREZENTA = {
     pe: { et: '🟢 pe șantier', cul: '#4CAF7D', ord: 3 },
@@ -22703,7 +22768,7 @@ function PrezentaTab({ setTab }) {
                 e && React.createElement("div", { className: "mt-2", "data-timeline": u.id }, st.randuri.map(randTimeline)));
         }))));
 }
-function ActivitateaMeaTab({ santiere, materials, cereriSantier, rapoarte, setRapoarte, getRapoarte, persist, concedii, cereriAlocare, mementouri, problemeSantier, restanteSantier, setRestanteSantier, pontajCorectii, setPontajCorectii, setTab, setPendingSiteNav, goQA, currentUser, company, vedeCa }) {
+function ActivitateaMeaTab({ santiere, materials, cereriSantier, rapoarte, setRapoarte, getRapoarte, persist, concedii, cereriAlocare, mementouri, problemeSantier, restanteSantier, setRestanteSantier, pontajCorectii, setPontajCorectii, setTab, setPendingSiteNav, goQA, currentUser, company, vedeCa, planificareSantier }) {
     const goToSite = (santierId, siteView, raportData) => {
         const v = (currentUser?.rol === 'Manager' && (!siteView || siteView === 'rapoarte')) ? '__closed__' : (siteView || 'rapoarte');
         setPendingSiteNav({ santierId, siteView: v, raportData: raportData || null });
@@ -22798,13 +22863,8 @@ function ActivitateaMeaTab({ santiere, materials, cereriSantier, rapoarte, setRa
     useEffect(() => {
         listaUtilizatori().then((data) => setColegiUsers(data.users || [])).catch(() => { });
     }, []);
-    const ZILE_FELICITARE = {
-        '2026-01-01': '🎉 La mulți ani cu ocazia Anului Nou! Din partea Smart Electroconect, vă dorim un an plin de realizări!',
-        '2026-04-12': '🐣 Hristos a Înviat! Paște fericit, din partea Smart Electroconect!',
-        '2026-12-25': '🎄 Crăciun fericit! Din partea Smart Electroconect, vă dorim sărbători pline de liniște și bucurie!',
-    };
     const aziDate = new Date();
-    const mesajSarbatoare = ZILE_FELICITARE[dataLocala(aziDate)];
+    const mesajSarbatoare = mesajSarbatoareZi(dataLocala(aziDate));
     const sarbatoriiZi = colegiUsers.filter((u) => { const n = nasterePeDinCnp(u.cnp); return n && n.zi === aziDate.getDate() && n.luna === aziDate.getMonth() + 1; });
     const santiereMele = santiere.filter((s) => lucreazaInEchipa(s.echipa, currentUser?.id));
     const eZiDeConcediu = (zi) => !!concediuActiv(concedii, { userId: currentUser?.id, nume: currentUser?.nume }, zi);
@@ -22839,7 +22899,7 @@ function ActivitateaMeaTab({ santiere, materials, cereriSantier, rapoarte, setRa
         ? minutePersoanaZi(rapoarte, currentUser.nume, azi).net
         : _normaAzi;
     const _lipsescMinAzi = Math.max(0, _normaAzi - _minuteAziMele);
-    const aratNepontat = !isManager && dupa17 && !_eWeekend && !_eSarbatoare && !_inConcediuAzi && _normaAzi > 0 && _lipsescMinAzi > 0;
+    const aratNepontat = !isManager && dupa17 && !inceputLucruOm(santiere, planificareSantier, rapoarte, currentUser, azi) && !_eWeekend && !_eSarbatoare && !_inConcediuAzi && _normaAzi > 0 && _lipsescMinAzi > 0;
     const _santierulMeuActiv = santiereMele.find((s) => s.status === 'Activ') || santiereMele[0] || null;
     const qaSite = (problemeSantier || []).filter((p) => p.santierId);
     const qaRelevante = (isManager
@@ -22872,17 +22932,22 @@ function ActivitateaMeaTab({ santiere, materials, cereriSantier, rapoarte, setRa
     return (React.createElement("div", null,
         React.createElement("h2", { className: "titluPagina text-lg mb-1", style: { color: 'var(--text)', fontFamily: "'Space Grotesk', sans-serif" } }, "\u26A1 Activitatea mea"),
         React.createElement("p", { className: "text-xs mb-4", style: { color: 'var(--muted2)' } }, "Tot ce ai de rezolvat sau de urm\u0103rit, \u00EEntr-un singur loc."),
-        modManusi && React.createElement(GrilaManusi, null),
-        modManusi && React.createElement("button", { type: "button", "data-arata-tot": aratTotManusi ? 'deschis' : 'inchis', onClick: () => setAratTotManusi(!aratTotManusi), className: "btnSec mb-4", style: { width: '100%', minHeight: 44 } }, aratTotManusi ? 'Ascunde restul \u25B4' : 'Arat\u0103 tot \u25BE'),
-        (!modManusi || aratTotManusi) && React.createElement(React.Fragment, null,
-        /* sus de tot: primul lucru pe care \u00EEl face omul diminea\u021Ba pe \u0219antier (\u00EEn modul m\u0103nu\u0219i e deja \u00EEn gril\u0103) */
-        !isManager && !modManusi && React.createElement(CardPrezenta, null),
+        /* felicitarea și ziua de început stau deasupra butoanelor mari — sub „Arată tot” nu le vedea nimeni */
         !isManager && (sarbatoriiZi.length > 0 || mesajSarbatoare) && (React.createElement("div", { className: "mb-5 rounded-xl px-4 py-3", style: { background: sarbatoriiZi.length > 0 ? 'linear-gradient(135deg, #E9A23B, #E05252)' : 'linear-gradient(135deg, #2E8BD1, #4CAF7D)' } }, sarbatoriiZi.length > 0 ? (React.createElement(React.Fragment, null,
             React.createElement("div", { style: { fontSize: 15, fontWeight: 700, color: '#fff', lineHeight: 1.3 } },
                 "\uD83C\uDF82 La mul\u021Bi ani, ",
                 sarbatoriiZi.map((u) => u.nume).join(' și '),
                 "!"),
             React.createElement("div", { style: { fontSize: 11, color: '#fff', opacity: 0.9, marginTop: 2 } }, "Din partea echipei Smart Electroconect!"))) : (React.createElement("div", { style: { fontSize: 13, fontWeight: 600, color: '#fff', lineHeight: 1.3 } }, mesajSarbatoare)))),
+        modManusi && !aratTotManusi && (() => {
+            const incepe = inceputLucruOm(santiere, planificareSantier, rapoarte, currentUser, azi);
+            return incepe && React.createElement("div", { className: "mb-4 rounded-xl px-4 py-3", "data-incepe-sus": incepe.data, style: { fontSize: 15, lineHeight: 1.5, color: 'var(--text)', background: 'var(--panel)', border: '1px solid #2E8BD166', borderLeft: '4px solid #2E8BD1' } }, "📅 Începi lucrul pe ", React.createElement("b", { style: { color: 'var(--acc1)' } }, fmtData(incepe.data)), incepe.nume ? ' la ' + incepe.nume : '', ".");
+        })(),
+        modManusi && React.createElement(GrilaManusi, null),
+        modManusi && React.createElement("button", { type: "button", "data-arata-tot": aratTotManusi ? 'deschis' : 'inchis', onClick: () => setAratTotManusi(!aratTotManusi), className: "btnSec mb-4", style: { width: '100%', minHeight: 44 } }, aratTotManusi ? 'Ascunde restul \u25B4' : 'Arat\u0103 tot \u25BE'),
+        (!modManusi || aratTotManusi) && React.createElement(React.Fragment, null,
+        /* sus de tot: primul lucru pe care \u00EEl face omul diminea\u021Ba pe \u0219antier (\u00EEn modul m\u0103nu\u0219i e deja \u00EEn gril\u0103) */
+        !isManager && !modManusi && React.createElement(CardPrezenta, null),
         noutatiNoi.length > 0 && (React.createElement("div", { className: "noutAtentie noutBling mb-6 rounded-xl p-4", style: { background: '#4CAF7D14', border: '1px solid #4CAF7D', borderLeft: '4px solid #4CAF7D' } },
             React.createElement("div", { className: "flex items-center justify-between mb-2 gap-2" },
                 React.createElement("span", { className: "flex items-center gap-2", style: { fontSize: 14, fontWeight: 700, color: 'var(--acc2)' } },
@@ -23329,7 +23394,17 @@ function ActivitateaMeaTab({ santiere, materials, cereriSantier, rapoarte, setRa
                 const activ = s.status === 'Activ' && !!eu && eu.status !== 'pauza';
                 return { s, suntInPauza, activ, echipaS, eu };
             })
-                .filter((x) => x.activ);
+                .filter((x) => x.activ && !santierNeinceput(x.s, targetIso));
+            const incepe = inceputLucruOm(santiere, planificareSantier, rapoarte, currentUser, targetIso);
+            const sarbatoare = eSarbatoareLegala(targetIso);
+            if (incepe || (sarbatoare && santiereMele.some((s) => s.status === 'Activ'))) {
+                return (React.createElement("div", { className: "mb-6", "data-incepe": incepe ? incepe.data : 'sarbatoare' },
+                    React.createElement("div", { className: "rounded-xl p-4", style: { background: 'var(--panel)', border: '1px solid #2E8BD166', borderLeft: '4px solid #2E8BD1' } },
+                        React.createElement("div", { style: { fontSize: 13, fontWeight: 700, color: 'var(--acc1)' } }, "📅 ", ziuaLabel, ", ", targetDateStr, sarbatoare ? ' · sărbătoare legală' : ''),
+                        React.createElement("div", { className: "mt-2", style: { fontSize: 17, lineHeight: 1.5, color: 'var(--text)' } }, incepe
+                            ? React.createElement(React.Fragment, null, "Începi lucrul pe ", React.createElement("b", { style: { color: 'var(--acc1)' } }, fmtData(incepe.data)), incepe.nume ? React.createElement(React.Fragment, null, " la ", React.createElement("b", { style: { color: 'var(--acc1)' } }, incepe.nume)) : null, ".")
+                            : 'Zi liberă.'))));
+            }
             if (maineList.length === 0)
                 return null;
             const numeSantiereActive = maineList.filter((x) => x.activ).map((x) => x.s.nume);
@@ -23395,7 +23470,7 @@ function ActivitateaMeaTab({ santiere, materials, cereriSantier, rapoarte, setRa
                 React.createElement("span", { className: "text-sm", style: { color: 'var(--text)' } },
                     s.nume,
                     " ",
-                    React.createElement("span", { className: 'pastila ml-2 ' + (s.status === 'Activ' ? 'ok' : s.status === 'Pauză' ? 'asteapta' : 'info'), style: {} }, s.status)),
+                    React.createElement("span", { className: 'pastila ml-2 ' + (s.status === 'Activ' ? (santierNeinceput(s, dataLocala(new Date())) ? 'info' : 'ok') : s.status === 'Pauză' ? 'asteapta' : 'info'), style: {} }, s.status === 'Activ' && santierNeinceput(s, dataLocala(new Date())) ? 'Începe pe ' + fmtData(s.raportDeLa) : s.status)),
                 React.createElement("span", { style: { color: 'var(--muted2)' } }, "\u2192"))))))))),
         !isManager && cereriLaSantiereleMele.length > 0 && (React.createElement("div", { className: "mb-6" },
             React.createElement("button", { onClick: () => setCereriOpen(!cereriOpen), className: "w-full flex items-center justify-between rounded-xl px-4 py-3", style: { background: 'var(--panel)', border: '1px solid var(--border)' } },
@@ -34707,15 +34782,16 @@ function App() {
             s = lista0.find((x) => x.id === santierIdDorit) || null;
         }
         else {
-            let lista = santiereDeAziPentru(lista0, planificareSantier, u, azi);
+            let lista = santiereDeAziPentru(lista0, planificareSantier, u, azi, rapoarte);
             if (!lista.length)
                 lista = lista0.filter((x) => x.status === 'Activ' && lucreazaInEchipa(x.echipa, u.id));
             if (!lista.length)
                 return { ok: false, eroare: 'Nu ești trecut în echipa niciunui șantier activ. Spune-i managerului să te treacă în echipă.' };
-            if (lista.length === 1)
+            const incepe = inceputLucruOm(lista0, planificareSantier, rapoarte, u, azi);
+            if (lista.length === 1 && !incepe)
                 s = lista[0];
             else {
-                const id = await alege({ titlu: '📍 Pe ce șantier ai ajuns?', text: 'Lucrezi azi pe mai multe șantiere. Alege unde ești acum.',
+                const id = await alege({ titlu: incepe ? '📅 Lucrul începe pe ' + fmtData(incepe.data) : '📍 Pe ce șantier ai ajuns?', text: incepe ? 'Ai venit totuși azi pe șantier? Alege unde ești acum.' : 'Lucrezi azi pe mai multe șantiere. Alege unde ești acum.',
                     variante: lista.slice(0, 25).map((x, i) => ({ valoare: x.id, eticheta: '🏗 ' + x.nume, principal: i === 0 })) });
                 if (!id)
                     return { ok: false, anulat: true };
@@ -34850,7 +34926,7 @@ function App() {
             return;
         const azi = dataLocala(new Date());
         /* aceeași alegere ca la „📍 Am ajuns pe șantier" — santiereDeAziPentru */
-        let alese = santiereDeAziPentru(santiere, planificareSantier, u, azi);
+        let alese = santiereDeAziPentru(santiere, planificareSantier, u, azi, rapoarte);
         /* ziua în care a fost pus în echipă iSeCereRaport e încă fals → măcar șantierele active din echipa lui */
         if (alese.length === 0)
             alese = (santiere || []).filter((x) => x.status === 'Activ' && lucreazaInEchipa(x.echipa, u.id));
@@ -34878,7 +34954,7 @@ function App() {
             if (s)
                 return [s];
         }
-        const lista = santiereDeAziPentru(santiere, planificareSantier, u, azi);
+        const lista = santiereDeAziPentru(santiere, planificareSantier, u, azi, rapoarte);
         return lista.length ? lista : (santiere || []).filter((x) => x.status === 'Activ' && lucreazaInEchipa(x.echipa, u.id));
     };
     const actiuniZi = {
@@ -36328,7 +36404,7 @@ function App() {
                             React.createElement("button", { onClick: () => { setError(null); loadAllData(false); }, className: "text-xs font-semibold px-2 py-1 rounded-lg shrink-0", style: { color: 'var(--acc4)', background: 'rgba(224,82,82,.18)', border: '1px solid rgba(224,82,82,.4)' } }, "\u21BB Re\u00EEncearc\u0103"))),
                         loading ? (React.createElement(EcranIncarcare, null)) : !tab ? (effectiveUser.rol === 'Manager'
                             ? React.createElement(Dashboard, { stockMoves: stockMoves, cheltuieliFirma: cheltuieliFirma, inapoiGlobal: mergiInapoi, potInapoiGlobal: potInapoiOriunde, onMarcheazaRevizie: marcheazaRevizie, company: company, devize: devize, offers: offers, invoices: invoices, santiere: santiere, materials: materials, cereriSantier: cereriSantier, rapoarte: rapoarte, setRapoarte: setRapoarte, getRapoarte: iaRapoarte, concedii: concedii, setConcedii: setConcedii, persist: persist, problemeSantier: problemeSantier, goQA: goQA, cereriAlocare: cereriAlocare, clients: clients, restanteSantier: restanteSantier, pozitiiSantier: pozitiiSantier, materialeListaSantier: materialeListaSantier, setTab: setTab, setPendingSiteNav: setPendingSiteNav, currentUser: effectiveUser, paginaInit: dashCmd && dashCmd.pagina, paginaCheie: dashCmd && dashCmd.cheie, onPagina: setDashPaginaCurenta, onPaginaInitConsumata: () => setDashCmd(null) })
-                            : React.createElement(ActivitateaMeaTab, { santiere: santiere, materials: materials, cereriSantier: cereriSantier, rapoarte: rapoarte, setRapoarte: setRapoarte, getRapoarte: iaRapoarte, persist: persist, concedii: concedii, cereriAlocare: cereriAlocare, mementouri: mementouri, problemeSantier: problemeSantier, restanteSantier: restanteSantier, setRestanteSantier: setRestanteSantier, pontajCorectii: pontajCorectii, setPontajCorectii: setPontajCorectii, setTab: setTab, setPendingSiteNav: setPendingSiteNav, goQA: goQA, currentUser: effectiveUser, vedeCa: !!viewAsUserId })) : (typeof tab === 'string' && tab.startsWith('grup-')) ? ((() => {
+                            : React.createElement(ActivitateaMeaTab, { planificareSantier: planificareSantier, santiere: santiere, materials: materials, cereriSantier: cereriSantier, rapoarte: rapoarte, setRapoarte: setRapoarte, getRapoarte: iaRapoarte, persist: persist, concedii: concedii, cereriAlocare: cereriAlocare, mementouri: mementouri, problemeSantier: problemeSantier, restanteSantier: restanteSantier, setRestanteSantier: setRestanteSantier, pontajCorectii: pontajCorectii, setPontajCorectii: setPontajCorectii, setTab: setTab, setPendingSiteNav: setPendingSiteNav, goQA: goQA, currentUser: effectiveUser, vedeCa: !!viewAsUserId })) : (typeof tab === 'string' && tab.startsWith('grup-')) ? ((() => {
                             const g = GRUPE_MENIU.find(([cheie]) => cheie === tab.slice(5));
                             if (!g || (g[4] && !eManagerMeniu))
                                 return React.createElement("div", { className: "text-sm", style: { color: 'var(--muted2)' } }, "Grupul \u0103sta nu-\u021Bi este disponibil.");
@@ -36400,7 +36476,7 @@ function App() {
                                 onAdeverinta: (u) => { setPendingAdeverinta({ userId: u.id, nume: u.nume }); setTab('adeverinte'); },
                                 onConcediuNou: (u) => { setPendingConcediuOm({ userId: u.id, nume: u.nume }); setTab('concedii'); } }),
                             tab === 'firma' && React.createElement(CompanyTab, { company: company, setCompany: setCompany, persist: persist, santiere: santiere, setSantiere: setSantiere, rapoarte: rapoarte, currentUser: effectiveUser, categoriiTimp: categoriiTimp, setCategoriiTimp: setCategoriiTimp, onBackup: descarcaBackup, backupStare: backupStare }),
-                            tab === 'activitate' && React.createElement(ActivitateaMeaTab, { company: company, santiere: santiere, materials: materials, cereriSantier: cereriSantier, rapoarte: rapoarte, setRapoarte: setRapoarte, getRapoarte: iaRapoarte, persist: persist, concedii: concedii, cereriAlocare: cereriAlocare, mementouri: mementouri, problemeSantier: problemeSantier, restanteSantier: restanteSantier, setRestanteSantier: setRestanteSantier, pontajCorectii: pontajCorectii, setPontajCorectii: setPontajCorectii, setTab: setTab, setPendingSiteNav: setPendingSiteNav, goQA: goQA, currentUser: effectiveUser, vedeCa: !!viewAsUserId }),
+                            tab === 'activitate' && React.createElement(ActivitateaMeaTab, { planificareSantier: planificareSantier, company: company, santiere: santiere, materials: materials, cereriSantier: cereriSantier, rapoarte: rapoarte, setRapoarte: setRapoarte, getRapoarte: iaRapoarte, persist: persist, concedii: concedii, cereriAlocare: cereriAlocare, mementouri: mementouri, problemeSantier: problemeSantier, restanteSantier: restanteSantier, setRestanteSantier: setRestanteSantier, pontajCorectii: pontajCorectii, setPontajCorectii: setPontajCorectii, setTab: setTab, setPendingSiteNav: setPendingSiteNav, goQA: goQA, currentUser: effectiveUser, vedeCa: !!viewAsUserId }),
                             tab === 'pontaj' && React.createElement(PontajTab, { rapoarte: rapoarte, santiere: santiere, currentUser: effectiveUser, pontajCorectii: pontajCorectii, setPontajCorectii: setPontajCorectii, persist: persist, company: company, concedii: concedii }),
                             tab === 'concedii' && React.createElement(ConcediiTab, { concedii: concedii, setConcedii: setConcedii, soldConcediu: soldConcediu, setSoldConcediu: setSoldConcediu, persist: persist, currentUser: effectiveUser, rapoarte: rapoarte, company: company, pentruOm: pendingConcediuOm, onPentruOmFolosit: () => setPendingConcediuOm(null) }),
                             tab === 'achizitii' && effectiveUser.rol === 'Manager' && React.createElement(AchizitiiTab, { achizitii: achizitii, setAchizitii: setAchizitii, persist: persist, materials: materials, onReceptie: receptioneazaAchizitie }),
