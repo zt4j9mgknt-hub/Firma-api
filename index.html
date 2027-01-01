@@ -3266,7 +3266,7 @@ const ROLES = [
     { id: 'Electrician', icon: '👷' },
 ];
 const PERIOADA_TEST = false;
-const APP_VERSION = 'v04.67-inceput-lucru';
+const APP_VERSION = 'v04.68-inceput-lucru-manager';
 const OFFER_STATUSES = ['Ciornă', 'Trimisă', 'Acceptată', 'Respinsă'];
 const EVIDENTA_DE_LA = '2026-07';
 const INVOICE_STATUSES = ['De încasat', 'Încasată parțial', 'Încasată', 'Restantă'];
@@ -22933,7 +22933,7 @@ function ActivitateaMeaTab({ santiere, materials, cereriSantier, rapoarte, setRa
         React.createElement("h2", { className: "titluPagina text-lg mb-1", style: { color: 'var(--text)', fontFamily: "'Space Grotesk', sans-serif" } }, "\u26A1 Activitatea mea"),
         React.createElement("p", { className: "text-xs mb-4", style: { color: 'var(--muted2)' } }, "Tot ce ai de rezolvat sau de urm\u0103rit, \u00EEntr-un singur loc."),
         /* felicitarea și ziua de început stau deasupra butoanelor mari — sub „Arată tot” nu le vedea nimeni */
-        !isManager && (sarbatoriiZi.length > 0 || mesajSarbatoare) && (React.createElement("div", { className: "mb-5 rounded-xl px-4 py-3", style: { background: sarbatoriiZi.length > 0 ? 'linear-gradient(135deg, #E9A23B, #E05252)' : 'linear-gradient(135deg, #2E8BD1, #4CAF7D)' } }, sarbatoriiZi.length > 0 ? (React.createElement(React.Fragment, null,
+        (sarbatoriiZi.length > 0 || mesajSarbatoare) && (React.createElement("div", { className: "mb-5 rounded-xl px-4 py-3", style: { background: sarbatoriiZi.length > 0 ? 'linear-gradient(135deg, #E9A23B, #E05252)' : 'linear-gradient(135deg, #2E8BD1, #4CAF7D)' } }, sarbatoriiZi.length > 0 ? (React.createElement(React.Fragment, null,
             React.createElement("div", { style: { fontSize: 15, fontWeight: 700, color: '#fff', lineHeight: 1.3 } },
                 "\uD83C\uDF82 La mul\u021Bi ani, ",
                 sarbatoriiZi.map((u) => u.nume).join(' și '),
@@ -23253,14 +23253,22 @@ function ActivitateaMeaTab({ santiere, materials, cereriSantier, rapoarte, setRa
                 .filter((s) => s.status === 'Activ')
                 .map((s) => {
                 const activi = echipaNormalizata(s.echipa).filter((e) => e.status === 'activ');
+                /* începe mai târziu: data pusă la șantier sau, dacă toți cei din echipă sunt planificați mai încolo, prima lor zi */
+                const prezentiM = activi.filter((e) => !ePlecatM(e) && numeMembru(e));
+                const inceputuri = prezentiM.map((e) => planInceputOm(planificareSantier, rapoarte, { id: e.userId, nume: numeMembru(e) }, targetIsoM));
+                const incepe = santierNeinceput(s, targetIsoM) ? s.raportDeLa
+                    : (inceputuri.length && inceputuri.every((p) => p && p.santierId === s.id) ? inceputuri.map((p) => p.data).sort()[0] : '');
                 return {
-                    s,
-                    membri: activi.filter((e) => !ePlecatM(e)).map(numeMembru).filter(Boolean),
+                    s, incepe,
+                    membri: prezentiM.map(numeMembru),
                     plecati: activi.filter(ePlecatM).map(numeMembru).filter(Boolean),
                 };
             });
             if (santiereMaine.length === 0)
                 return null;
+            /* în sărbătoare legală nu scriem că se lucrează; rămân doar șantierele cu dată de început */
+            const sarbatoareM = eSarbatoareLegala(targetIsoM);
+            const deAratatM = sarbatoareM ? santiereMaine.filter((x) => x.incepe) : santiereMaine;
             return (React.createElement("div", { className: "mb-6" },
                 React.createElement("div", { className: "flex items-center gap-2 mb-3" },
                     React.createElement("span", { className: "rounded-lg px-3 py-1.5 inline-flex items-center gap-1.5", style: { background: '#2E8BD122', border: '1px solid #2E8BD166', fontSize: 13, fontWeight: 700, color: 'var(--acc1)' } },
@@ -23268,10 +23276,12 @@ function ActivitateaMeaTab({ santiere, materials, cereriSantier, rapoarte, setRa
                         ziuaLabel,
                         " pe \u0219antiere \u00B7 ",
                         targetStr)),
-                React.createElement("div", { className: "space-y-2" }, santiereMaine.map(({ s, membri, plecati }) => (React.createElement("button", { key: s.id, onClick: () => goToSite(s.id, 'rapoarte'), className: "w-full text-left rounded-xl p-4", style: { background: 'var(--panel)', border: '1px solid #2E8BD144', borderLeft: '4px solid #2E8BD1' } },
+                sarbatoareM && React.createElement("div", { "data-zi-libera": targetIsoM, className: "rounded-xl p-4 mb-2 text-sm", style: { color: 'var(--text)', background: 'var(--panel)', border: '1px solid #4CAF7D66', borderLeft: '4px solid #4CAF7D' } }, "Zi liberă, sărbătoare legală."),
+                React.createElement("div", { className: "space-y-2" }, deAratatM.map(({ s, membri, plecati, incepe }) => (React.createElement("button", { key: s.id, onClick: () => goToSite(s.id, 'rapoarte'), className: "w-full text-left rounded-xl p-4", style: { background: 'var(--panel)', border: '1px solid #2E8BD144', borderLeft: '4px solid #2E8BD1' } },
                     React.createElement("div", { className: "flex items-center justify-between" },
                         React.createElement("span", { style: { fontSize: 16, fontWeight: 700, color: 'var(--text)', fontFamily: "'Space Grotesk', sans-serif" } }, s.nume),
                         React.createElement("span", { style: { color: 'var(--acc1)' } }, "\u2192")),
+                    incepe && React.createElement("div", { "data-incepe-santier": incepe, className: "text-sm mt-1 font-semibold", style: { color: 'var(--acc1)' } }, "Începe pe ", fmtData(incepe)),
                     React.createElement("div", { className: "text-xs mt-1", style: { color: 'var(--muted)' } }, membri.length > 0
                         ? `👥 ${membri.join(', ')}`
                         : (plecati.length > 0 ? '⚠ Nimeni pe teren — toți sunt în concediu' : '⚠ Fără echipă asignată')),
