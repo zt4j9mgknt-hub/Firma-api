@@ -19,6 +19,9 @@
 
 import crypto from 'crypto';
 import { lipsaSecret, eCeasPrograma, egal, utilizatorulAdevarat, raspunsContSters, ID_CEAS_MEMENTO, SCOP_BILET_INTERN } from '../lib/sesiune.js';
+// Harta Olimp (/api/olimp, rescris în vercel.json spre /api/memento?olimp=1): stă aici doar ca să
+// nu crească numărul de funcții (Hobby: maximum 12, le avem pe toate). Logica e în lib/olimp.js.
+import { olimpHandler } from '../lib/olimp.js';
 
 const TZ = 'Europe/Bucharest';
 const IMPLICIT_INAINTE = 60;   // cu câte minute înainte vine prima alertă
@@ -130,6 +133,7 @@ const ETICHETE = {
 };
 
 export default async function handler(req, res) {
+  if (req.query && req.query.olimp === '1') return olimpHandler(req, res);
   res.setHeader('Access-Control-Allow-Origin', process.env.APP_ORIGIN || '*');
   res.setHeader('Vary', 'Origin');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
